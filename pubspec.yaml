@@ -9,8 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  youtube_explode_dart: ^2.3.6
-  just_audio: ^0.9.40
+  youtube_explode_dart: ^2.5.3
+  just_audio: ^0.9.42
   shared_preferences: ^2.3.3
 
 dev_dependencies:

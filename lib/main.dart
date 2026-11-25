@@ -230,15 +230,32 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
     });
 
     try {
-      final manifest = await _yt.videos.streamsClient.getManifest(song.id);
+      StreamManifest manifest;
+      try {
+        manifest = await _yt.videos.streams.getManifest(
+          song.id,
+          ytClients: [
+            YoutubeApiClient.androidVr,
+            YoutubeApiClient.ios,
+            YoutubeApiClient.safari,
+          ],
+        );
+      } catch (_) {
+        manifest = await _yt.videos.streamsClient.getManifest(song.id);
+      }
+
+      if (manifest.audioOnly.isEmpty) {
+        throw Exception('No audio stream available for this video');
+      }
+
       final audioInfo = manifest.audioOnly.withHighestBitrate();
-      await _player.setUrl(audioInfo.url.toString());
+      await _player.setAudioSource(AudioSource.uri(audioInfo.url));
       await _player.play();
     } catch (e) {
       if (mounted) {
         setState(() {
           _isLoadingAudio = false;
-          _errorMsg = 'Could not stream "${song.title}". Try another track.';
+          _errorMsg = 'Playback error: ${e.toString()}';
         });
       }
     }
