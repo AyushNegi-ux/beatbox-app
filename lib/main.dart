@@ -1,8 +1,59 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
+
+/// Streams audio bytes through youtube_explode_dart's own HTTP client
+/// so Android ExoPlayer doesn't stall or get 403-blocked by googlevideo.com.
+class YouTubeAudioSource extends StreamAudioSource {
+  final YoutubeExplode yt;
+  final AudioOnlyStreamInfo streamInfo;
+
+  YouTubeAudioSource(this.yt, this.streamInfo);
+
+  @override
+  Future<StreamAudioResponse> request([int? start, int? end]) async {
+    final total = streamInfo.size.totalBytes;
+    final rangeStart = start ?? 0;
+    final rangeEnd = end ?? total;
+
+    final rawStream = yt.videos.streamsClient.get(streamInfo);
+    final slicedStream = _sliceStream(rawStream, rangeStart, rangeEnd);
+
+    return StreamAudioResponse(
+      sourceLength: total,
+      contentLength: rangeEnd - rangeStart,
+      offset: rangeStart,
+      stream: slicedStream,
+      contentType: streamInfo.codec.mimeType,
+    );
+  }
+
+  Stream<List<int>> _sliceStream(
+    Stream<List<int>> source,
+    int start,
+    int end,
+  ) async* {
+    int currentPos = 0;
+    await for (final chunk in source) {
+      final chunkEnd = currentPos + chunk.length;
+      if (chunkEnd <= start) {
+        currentPos = chunkEnd;
+        continue;
+      }
+      if (currentPos >= end) {
+        break;
+      }
+      final sliceStart = start > currentPos ? start - currentPos : 0;
+      final sliceEnd = end < chunkEnd ? end - currentPos : chunk.length;
+      yield chunk.sublist(sliceStart, sliceEnd);
+      currentPos = chunkEnd;
+      if (currentPos >= end) break;
+    }
+  }
+}
 
 void main() {
   runApp(const BeatBoxApp());
@@ -124,13 +175,29 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
       if (!mounted) return;
       setState(() {
         _isPlaying = state.playing;
-        _isLoadingAudio = state.processingState == ProcessingState.loading ||
-            state.processingState == ProcessingState.buffering;
+        if (state.processingState == ProcessingState.ready ||
+            state.processingState == ProcessingState.idle) {
+          _isLoadingAudio = false;
+        } else if (state.processingState == ProcessingState.loading ||
+            state.processingState == ProcessingState.buffering) {
+          _isLoadingAudio = true;
+        }
       });
       if (state.processingState == ProcessingState.completed) {
         _playNext();
       }
     });
+    _player.playbackEventStream.listen(
+      (_) {},
+      onError: (Object e, StackTrace st) {
+        if (mounted) {
+          setState(() {
+            _isLoadingAudio = false;
+            _errorMsg = 'Audio stream error: ${e.toString()}';
+          });
+        }
+      },
+    );
   }
 
   Future<void> _loadLikedSongs() async {
@@ -230,18 +297,23 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
     });
 
     try {
+      await _player.stop();
+
       StreamManifest manifest;
       try {
-        manifest = await _yt.videos.streams.getManifest(
-          song.id,
-          ytClients: [
-            YoutubeApiClient.androidVr,
-            YoutubeApiClient.ios,
-            YoutubeApiClient.safari,
-          ],
-        );
+        manifest = await _yt.videos.streams
+            .getManifest(
+              song.id,
+              ytClients: [YoutubeApiClient.androidVr],
+            )
+            .timeout(const Duration(seconds: 12));
       } catch (_) {
-        manifest = await _yt.videos.streamsClient.getManifest(song.id);
+        manifest = await _yt.videos.streams
+            .getManifest(
+              song.id,
+              ytClients: [YoutubeApiClient.ios],
+            )
+            .timeout(const Duration(seconds: 12));
       }
 
       if (manifest.audioOnly.isEmpty) {
@@ -249,8 +321,10 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
       }
 
       final audioInfo = manifest.audioOnly.withHighestBitrate();
-      await _player.setAudioSource(AudioSource.uri(audioInfo.url));
-      await _player.play();
+      await _player
+          .setAudioSource(YouTubeAudioSource(_yt, audioInfo))
+          .timeout(const Duration(seconds: 15));
+      unawaited(_player.play());
     } catch (e) {
       if (mounted) {
         setState(() {

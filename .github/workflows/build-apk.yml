@@ -31,9 +31,12 @@ jobs:
           python3 -c "
           p = 'android/app/src/main/AndroidManifest.xml'
           txt = open(p).read()
-          perm = '<uses-permission android:name=\"android.permission.INTERNET\"/>'
-          if perm not in txt:
-              txt = txt.replace('<application', perm + '\n    <application', 1)
+          perms = (
+              '<uses-permission android:name=\"android.permission.INTERNET\"/>\n'
+              '    <uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>'
+          )
+          if 'android.permission.INTERNET' not in txt:
+              txt = txt.replace('<application', perms + '\n    <application', 1)
               open(p, 'w').write(txt)
           "
 
