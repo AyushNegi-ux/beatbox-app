@@ -172,31 +172,34 @@ class NowPlayingScreen extends StatelessWidget {
                 const Spacer(),
 
                 // Large Album Artwork
-                Container(
-                  width: double.infinity,
+                ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 340),
-                  aspectRatio: 1,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(18),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.6),
-                        blurRadius: 28,
-                        offset: const Offset(0, 14),
+                  child: AspectRatio(
+                    aspectRatio: 1,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.6),
+                            blurRadius: 28,
+                            offset: const Offset(0, 14),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(18),
-                    child: Image.network(
-                      song.thumbnail,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
-                        color: const Color(0xFF282828),
-                        child: const Icon(
-                          Icons.music_note,
-                          size: 90,
-                          color: Color(0xFF1DB954),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(18),
+                        child: Image.network(
+                          song.thumbnail,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Container(
+                            color: const Color(0xFF282828),
+                            child: const Icon(
+                              Icons.music_note,
+                              size: 90,
+                              color: Color(0xFF1DB954),
+                            ),
+                          ),
                         ),
                       ),
                     ),
