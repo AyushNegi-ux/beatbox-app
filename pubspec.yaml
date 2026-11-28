@@ -1,5 +1,5 @@
 name: beatbox
-description: A Spotify-style music streaming Android app powered by Flutter and youtube_explode_dart.
+description: A Spotify-style music streaming & offline download Android app powered by Flutter and JioSaavn.
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -9,8 +9,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  youtube_explode_dart: ^2.5.3
   just_audio: ^0.9.42
+  http: ^1.2.2
+  dart_des: ^1.0.2
+  path_provider: ^2.1.4
   shared_preferences: ^2.3.3
 
 dev_dependencies:
