@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'screens/now_playing_screen.dart';
 import 'services/jiosaavn_service.dart';
 
 void main() {
@@ -115,12 +117,20 @@ class BeatBoxHome extends StatefulWidget {
 }
 
 class _BeatBoxHomeState extends State<BeatBoxHome> {
-  final AudioPlayer _player = AudioPlayer();
+  // Dual AudioPlayers to support smooth Spotify/Apple Music-style Crossfade
+  final AudioPlayer _playerA = AudioPlayer();
+  final AudioPlayer _playerB = AudioPlayer();
+  bool _usingPlayerA = true;
+
+  AudioPlayer get _activePlayer => _usingPlayerA ? _playerA : _playerB;
+  AudioPlayer get _standbyPlayer => _usingPlayerA ? _playerB : _playerA;
+
   final TextEditingController _searchController = TextEditingController();
 
   int _tabIndex = 0; // 0 = Discover, 1 = Liked, 2 = Offline
   bool _isSearching = false;
   bool _isLoadingAudio = false;
+  bool _isFullPlayerOpen = false;
   String? _errorMsg;
 
   List<SongItem> _searchResults = [];
@@ -132,6 +142,12 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
   int _currentIndex = -1;
 
   bool _isPlaying = false;
+  bool _shuffle = false;
+  bool _repeat = false;
+  int _crossfadeSeconds = 5; // Default 5s crossfade like Spotify
+  int _crossfadeTriggeredIndex = -1;
+  Timer? _crossfadeTimer;
+
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
 
@@ -153,19 +169,38 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
   void initState() {
     super.initState();
     _loadSavedData();
-    _setupPlayerListeners();
+    _attachPlayerListeners(_playerA, isA: true);
+    _attachPlayerListeners(_playerB, isA: false);
     _performSearch('Trending Hindi');
   }
 
-  void _setupPlayerListeners() {
-    _player.positionStream.listen((pos) {
-      if (mounted) setState(() => _position = pos);
+  void _attachPlayerListeners(AudioPlayer player, {required bool isA}) {
+    player.positionStream.listen((pos) {
+      if (!mounted || _usingPlayerA != isA) return;
+      setState(() => _position = pos);
+
+      // Auto-trigger Crossfade before song ends
+      if (_crossfadeSeconds > 0 &&
+          _isPlaying &&
+          _duration.inSeconds > _crossfadeSeconds + 3 &&
+          _crossfadeTriggeredIndex != _currentIndex &&
+          _queue.length > 1) {
+        final remaining = _duration - pos;
+        if (remaining.inMilliseconds <= _crossfadeSeconds * 1000 &&
+            remaining.inMilliseconds > 300) {
+          _crossfadeTriggeredIndex = _currentIndex;
+          _startCrossfadeToNext();
+        }
+      }
     });
-    _player.durationStream.listen((dur) {
-      if (mounted && dur != null) setState(() => _duration = dur);
+
+    player.durationStream.listen((dur) {
+      if (!mounted || _usingPlayerA != isA || dur == null) return;
+      setState(() => _duration = dur);
     });
-    _player.playerStateStream.listen((state) {
-      if (!mounted) return;
+
+    player.playerStateStream.listen((state) {
+      if (!mounted || _usingPlayerA != isA) return;
       setState(() {
         _isPlaying = state.playing;
         if (state.processingState == ProcessingState.ready ||
@@ -176,19 +211,25 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
           _isLoadingAudio = true;
         }
       });
+
       if (state.processingState == ProcessingState.completed) {
-        _playNext();
+        if (_repeat) {
+          player.seek(Duration.zero);
+          unawaited(player.play());
+        } else {
+          _playNext(allowCrossfade: false);
+        }
       }
     });
-    _player.playbackEventStream.listen(
+
+    player.playbackEventStream.listen(
       (_) {},
       onError: (Object e, StackTrace st) {
-        if (mounted) {
-          setState(() {
-            _isLoadingAudio = false;
-            _errorMsg = 'Playback error: ${e.toString()}';
-          });
-        }
+        if (!mounted || _usingPlayerA != isA) return;
+        setState(() {
+          _isLoadingAudio = false;
+          _errorMsg = 'Playback error: ${e.toString()}';
+        });
       },
     );
   }
@@ -197,6 +238,7 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
     final prefs = await SharedPreferences.getInstance();
     final likedRaw = prefs.getStringList('beatbox_liked_v2') ?? [];
     final downloadedRaw = prefs.getStringList('beatbox_downloaded_v1') ?? [];
+    final savedCrossfade = prefs.getInt('beatbox_crossfade_sec') ?? 5;
 
     final validDownloads = <SongItem>[];
     for (final raw in downloadedRaw) {
@@ -208,6 +250,7 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
 
     if (mounted) {
       setState(() {
+        _crossfadeSeconds = savedCrossfade;
         _likedSongs = likedRaw
             .map((s) => SongItem.fromJson(jsonDecode(s) as Map<String, dynamic>))
             .toList();
@@ -230,6 +273,14 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
       'beatbox_downloaded_v1',
       _downloadedSongs.map((s) => jsonEncode(s.toJson())).toList(),
     );
+  }
+
+  Future<void> _setCrossfadeSeconds(int seconds) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('beatbox_crossfade_sec', seconds);
+    if (mounted) {
+      setState(() => _crossfadeSeconds = seconds);
+    }
   }
 
   bool _isLiked(String id) => _likedSongs.any((s) => s.id == id);
@@ -352,38 +403,125 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
     }
   }
 
-  Future<void> _playSongFromList(SongItem song, List<SongItem> list) async {
+  int _getNextIndex() {
+    if (_queue.isEmpty) return -1;
+    if (_shuffle && _queue.length > 1) {
+      var next = Random().nextInt(_queue.length);
+      if (next == _currentIndex) {
+        next = (_currentIndex + 1) % _queue.length;
+      }
+      return next;
+    }
+    return (_currentIndex + 1) % _queue.length;
+  }
+
+  Future<void> _loadTrackIntoPlayer(AudioPlayer player, SongItem song) async {
+    final offlineVersion = _findDownloaded(song.id);
+    if (offlineVersion?.localPath != null &&
+        await File(offlineVersion!.localPath!).exists()) {
+      await player.setFilePath(offlineVersion.localPath!);
+    } else {
+      await player.setUrl(song.streamUrl).timeout(const Duration(seconds: 15));
+    }
+  }
+
+  void _cancelCrossfade() {
+    _crossfadeTimer?.cancel();
+    _crossfadeTimer = null;
+  }
+
+  Future<void> _startCrossfadeToNext() async {
+    final nextIdx = _getNextIndex();
+    if (nextIdx < 0) return;
+
+    final outgoing = _activePlayer;
+    final incoming = _standbyPlayer;
+    final nextSong = _queue[nextIdx];
+
+    _cancelCrossfade();
+
+    try {
+      await incoming.stop();
+      await incoming.setVolume(0.0);
+      await _loadTrackIntoPlayer(incoming, nextSong);
+      unawaited(incoming.play());
+
+      // Switch active reference immediately so UI updates to the new song
+      if (mounted) {
+        setState(() {
+          _usingPlayerA = !_usingPlayerA;
+          _currentIndex = nextIdx;
+          _crossfadeTriggeredIndex = -1;
+          _position = Duration.zero;
+          _duration = Duration(seconds: nextSong.durationSeconds);
+          _isPlaying = true;
+          _isLoadingAudio = false;
+        });
+      }
+
+      final steps = max(1, (_crossfadeSeconds * 10));
+      int currentStep = 0;
+
+      _crossfadeTimer = Timer.periodic(
+        const Duration(milliseconds: 100),
+        (timer) async {
+          currentStep++;
+          final progress = (currentStep / steps).clamp(0.0, 1.0);
+          await outgoing.setVolume((1.0 - progress).clamp(0.0, 1.0));
+          await incoming.setVolume(progress);
+
+          if (currentStep >= steps) {
+            timer.cancel();
+            await outgoing.stop();
+            await outgoing.setVolume(1.0);
+          }
+        },
+      );
+    } catch (_) {
+      await outgoing.setVolume(1.0);
+    }
+  }
+
+  Future<void> _playSongFromList(
+    SongItem song,
+    List<SongItem> list, {
+    bool openFullPlayer = true,
+  }) async {
     if (_currentSong?.id == song.id) {
-      if (_isPlaying) {
-        await _player.pause();
+      if (openFullPlayer && !_isFullPlayerOpen) {
+        setState(() => _isFullPlayerOpen = true);
       } else {
-        unawaited(_player.play());
+        if (_isPlaying) {
+          await _activePlayer.pause();
+        } else {
+          unawaited(_activePlayer.play());
+        }
       }
       return;
     }
+
+    _cancelCrossfade();
+    await _standbyPlayer.stop();
+    await _activePlayer.setVolume(1.0);
 
     final idx = list.indexWhere((s) => s.id == song.id);
     setState(() {
       _queue = List.from(list);
       _currentIndex = idx >= 0 ? idx : 0;
+      _crossfadeTriggeredIndex = -1;
       _isLoadingAudio = true;
       _errorMsg = null;
       _position = Duration.zero;
       _duration = Duration(seconds: song.durationSeconds);
+      if (openFullPlayer) {
+        _isFullPlayerOpen = true;
+      }
     });
 
     try {
-      await _player.stop();
-      final offlineVersion = _findDownloaded(song.id);
-      if (offlineVersion?.localPath != null &&
-          await File(offlineVersion!.localPath!).exists()) {
-        await _player.setFilePath(offlineVersion.localPath!);
-      } else {
-        await _player
-            .setUrl(song.streamUrl)
-            .timeout(const Duration(seconds: 15));
-      }
-      unawaited(_player.play());
+      await _activePlayer.stop();
+      await _loadTrackIntoPlayer(_activePlayer, song);
+      unawaited(_activePlayer.play());
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -394,16 +532,100 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
     }
   }
 
-  Future<void> _playNext() async {
+  Future<void> _togglePlayPause() async {
+    if (_currentSong == null) return;
+    if (_isPlaying) {
+      await _activePlayer.pause();
+    } else {
+      unawaited(_activePlayer.play());
+    }
+  }
+
+  Future<void> _playNext({bool allowCrossfade = true}) async {
     if (_queue.isEmpty) return;
-    final nextIdx = (_currentIndex + 1) % _queue.length;
-    await _playSongFromList(_queue[nextIdx], _queue);
+    if (allowCrossfade && _crossfadeSeconds > 0 && _isPlaying && _queue.length > 1) {
+      await _startCrossfadeToNext();
+      return;
+    }
+    final nextIdx = _getNextIndex();
+    if (nextIdx >= 0) {
+      await _playSongFromList(_queue[nextIdx], _queue, openFullPlayer: false);
+    }
   }
 
   Future<void> _playPrev() async {
     if (_queue.isEmpty) return;
+    if (_position.inSeconds > 3) {
+      await _activePlayer.seek(Duration.zero);
+      return;
+    }
     final prevIdx = (_currentIndex - 1 + _queue.length) % _queue.length;
-    await _playSongFromList(_queue[prevIdx], _queue);
+    await _playSongFromList(_queue[prevIdx], _queue, openFullPlayer: false);
+  }
+
+  void _showCrossfadeSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E1E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        final options = [0, 3, 5, 8, 12];
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            return Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.graphic_eq, color: Color(0xFF1DB954)),
+                      SizedBox(width: 10),
+                      Text(
+                        'Crossfade Playback',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Smoothly blends the end of one song into the next, like Spotify & Apple Music.',
+                    style: TextStyle(color: Colors.white60, fontSize: 13),
+                  ),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 10,
+                    children: options.map((sec) {
+                      final selected = _crossfadeSeconds == sec;
+                      return ChoiceChip(
+                        label: Text(sec == 0 ? 'Off' : '${sec}s'),
+                        selected: selected,
+                        selectedColor: const Color(0xFF1DB954),
+                        labelStyle: TextStyle(
+                          color: selected ? Colors.black : Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        onSelected: (_) {
+                          _setCrossfadeSeconds(sec);
+                          setModalState(() {});
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   String _formatDuration(Duration d) {
@@ -414,7 +636,9 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
 
   @override
   void dispose() {
-    _player.dispose();
+    _cancelCrossfade();
+    _playerA.dispose();
+    _playerB.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -653,124 +877,161 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
         _duration.inSeconds > 0 ? _duration.inSeconds.toDouble() : 1.0;
     final curSec = _position.inSeconds.toDouble().clamp(0.0, maxSec);
 
-    return Container(
-      decoration: const BoxDecoration(
-        color: Color(0xFF1E1E1E),
-        border: Border(top: BorderSide(color: Colors.white12)),
-      ),
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: Image.network(
-                  song.thumbnail,
-                  width: 44,
-                  height: 44,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(
+    return GestureDetector(
+      onTap: () => setState(() => _isFullPlayerOpen = true),
+      child: Container(
+        decoration: const BoxDecoration(
+          color: Color(0xFF1E1E1E),
+          border: Border(top: BorderSide(color: Colors.white12)),
+        ),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: Image.network(
+                    song.thumbnail,
                     width: 44,
                     height: 44,
-                    color: const Color(0xFF282828),
-                    child: const Icon(Icons.music_note, color: Color(0xFF1DB954)),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                      width: 44,
+                      height: 44,
+                      color: const Color(0xFF282828),
+                      child: const Icon(Icons.music_note, color: Color(0xFF1DB954)),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      song.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                      ),
-                    ),
-                    Text(
-                      song.artist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white60, fontSize: 11),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.skip_previous, color: Colors.white),
-                onPressed: _playPrev,
-              ),
-              _isLoadingAudio
-                  ? const SizedBox(
-                      width: 28,
-                      height: 28,
-                      child: Padding(
-                        padding: EdgeInsets.all(4),
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.5,
-                          color: Color(0xFF1DB954),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        song.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
                         ),
                       ),
-                    )
-                  : IconButton(
-                      icon: Icon(
-                        _isPlaying
-                            ? Icons.pause_circle_filled
-                            : Icons.play_circle_fill,
-                        color: const Color(0xFF1DB954),
-                        size: 36,
+                      Text(
+                        song.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white60, fontSize: 11),
                       ),
-                      onPressed: () => _playSongFromList(song, _queue),
-                    ),
-              IconButton(
-                icon: const Icon(Icons.skip_next, color: Colors.white),
-                onPressed: _playNext,
-              ),
-            ],
-          ),
-          Row(
-            children: [
-              Text(
-                _formatDuration(_position),
-                style: const TextStyle(fontSize: 10, color: Colors.white60),
-              ),
-              Expanded(
-                child: SliderTheme(
-                  data: SliderTheme.of(context).copyWith(
-                    trackHeight: 2.5,
-                    thumbShape:
-                        const RoundSliderThumbShape(enabledThumbRadius: 6),
-                  ),
-                  child: Slider(
-                    activeColor: const Color(0xFF1DB954),
-                    inactiveColor: Colors.white24,
-                    min: 0,
-                    max: maxSec,
-                    value: curSec,
-                    onChanged: (val) =>
-                        _player.seek(Duration(seconds: val.toInt())),
+                    ],
                   ),
                 ),
-              ),
-              Text(
-                _formatDuration(_duration),
-                style: const TextStyle(fontSize: 10, color: Colors.white60),
-              ),
-            ],
-          ),
-        ],
+                IconButton(
+                  icon: const Icon(Icons.skip_previous, color: Colors.white),
+                  onPressed: _playPrev,
+                ),
+                _isLoadingAudio
+                    ? const SizedBox(
+                        width: 28,
+                        height: 28,
+                        child: Padding(
+                          padding: EdgeInsets.all(4),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            color: Color(0xFF1DB954),
+                          ),
+                        ),
+                      )
+                    : IconButton(
+                        icon: Icon(
+                          _isPlaying
+                              ? Icons.pause_circle_filled
+                              : Icons.play_circle_fill,
+                          color: const Color(0xFF1DB954),
+                          size: 36,
+                        ),
+                        onPressed: _togglePlayPause,
+                      ),
+                IconButton(
+                  icon: const Icon(Icons.skip_next, color: Colors.white),
+                  onPressed: () => _playNext(),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                Text(
+                  _formatDuration(_position),
+                  style: const TextStyle(fontSize: 10, color: Colors.white60),
+                ),
+                Expanded(
+                  child: SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: 2.5,
+                      thumbShape:
+                          const RoundSliderThumbShape(enabledThumbRadius: 6),
+                    ),
+                    child: Slider(
+                      activeColor: const Color(0xFF1DB954),
+                      inactiveColor: Colors.white24,
+                      min: 0,
+                      max: maxSec,
+                      value: curSec,
+                      onChanged: (val) =>
+                          _activePlayer.seek(Duration(seconds: val.toInt())),
+                    ),
+                  ),
+                ),
+                Text(
+                  _formatDuration(_duration),
+                  style: const TextStyle(fontSize: 10, color: Colors.white60),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    // Full-Page Now Playing View when a song is opened
+    if (_isFullPlayerOpen && _currentSong != null) {
+      final song = _currentSong!;
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) setState(() => _isFullPlayerOpen = false);
+        },
+        child: NowPlayingScreen(
+          song: song,
+          isPlaying: _isPlaying,
+          isLoadingAudio: _isLoadingAudio,
+          position: _position,
+          duration: _duration,
+          isLiked: _isLiked(song.id),
+          isDownloaded: _findDownloaded(song.id) != null,
+          isDownloading: _downloadingIds.contains(song.id),
+          shuffle: _shuffle,
+          repeat: _repeat,
+          crossfadeSeconds: _crossfadeSeconds,
+          onClose: () => setState(() => _isFullPlayerOpen = false),
+          onTogglePlay: _togglePlayPause,
+          onPrev: _playPrev,
+          onNext: () => _playNext(),
+          onSeek: (dur) => _activePlayer.seek(dur),
+          onToggleLike: () => _toggleLike(song),
+          onDownload: () => _downloadSong(song),
+          onToggleShuffle: () => setState(() => _shuffle = !_shuffle),
+          onToggleRepeat: () => setState(() => _repeat = !_repeat),
+          onOpenCrossfadeSettings: _showCrossfadeSheet,
+        ),
+      );
+    }
+
     Widget bodyTab;
     if (_tabIndex == 0) {
       bodyTab = _buildDiscoverTab();
@@ -783,6 +1044,25 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
     return Scaffold(
       appBar: AppBar(
         title: const BeatBoxLogo(),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: ActionChip(
+              avatar: const Icon(
+                Icons.graphic_eq,
+                size: 16,
+                color: Color(0xFF1DB954),
+              ),
+              label: Text(
+                _crossfadeSeconds > 0 ? 'Crossfade ${_crossfadeSeconds}s' : 'Crossfade Off',
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+              ),
+              backgroundColor: const Color(0xFF242424),
+              side: BorderSide.none,
+              onPressed: _showCrossfadeSheet,
+            ),
+          ),
+        ],
       ),
       body: Column(
         children: [
