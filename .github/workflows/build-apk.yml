@@ -25,49 +25,89 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Generate Android project & BeatBox launcher icon
+      - name: Generate Android project, background audio manifest & BeatBox icon
         run: |
           flutter create . --project-name beatbox --org com.beatbox.music --platforms=android
           python3 -c "
           import os, struct, zlib
 
-          # Add INTERNET + ACCESS_NETWORK_STATE permissions
-          p = 'android/app/src/main/AndroidManifest.xml'
-          txt = open(p).read()
-          perms = (
-              '<uses-permission android:name=\"android.permission.INTERNET\"/>\n'
-              '    <uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>'
-          )
-          if 'android.permission.INTERNET' not in txt:
-              txt = txt.replace('<application', perms + '\n    <application', 1)
-          txt = txt.replace('android:label=\"beatbox\"', 'android:label=\"BeatBox\"')
-          open(p, 'w').write(txt)
+          # Configure AndroidManifest.xml for just_audio_background + BeatBox label
+          manifest = '''<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"
+              xmlns:tools=\"http://schemas.android.com/tools\">
+              <uses-permission android:name=\"android.permission.INTERNET\"/>
+              <uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>
+              <uses-permission android:name=\"android.permission.WAKE_LOCK\"/>
+              <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/>
+              <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK\"/>
+              <uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>
 
-          # Generate a clean BeatBox PNG launcher icon (dark circle + neon green equalizer)
+              <application
+                  android:label=\"BeatBox\"
+                  android:name=\"\${applicationName}\"
+                  android:icon=\"@mipmap/ic_launcher\">
+                  <activity
+                      android:name=\"com.ryanheise.audioservice.AudioServiceActivity\"
+                      android:exported=\"true\"
+                      android:launchMode=\"singleTop\"
+                      android:taskAffinity=\"\"
+                      android:theme=\"@style/LaunchTheme\"
+                      android:configChanges=\"orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode\"
+                      android:hardwareAccelerated=\"true\"
+                      android:windowSoftInputMode=\"adjustResize\">
+                      <meta-data
+                          android:name=\"io.flutter.embedding.android.NormalTheme\"
+                          android:resource=\"@style/NormalTheme\"/>
+                      <intent-filter>
+                          <action android:name=\"android.intent.action.MAIN\"/>
+                          <category android:name=\"android.intent.category.LAUNCHER\"/>
+                      </intent-filter>
+                  </activity>
+
+                  <service
+                      android:name=\"com.ryanheise.audioservice.AudioService\"
+                      android:foregroundServiceType=\"mediaPlayback\"
+                      android:exported=\"true\"
+                      tools:ignore=\"Instantiable\">
+                      <intent-filter>
+                          <action android:name=\"android.media.browse.MediaBrowserService\"/>
+                      </intent-filter>
+                  </service>
+
+                  <receiver
+                      android:name=\"com.ryanheise.audioservice.MediaButtonReceiver\"
+                      android:exported=\"true\"
+                      tools:ignore=\"Instantiable\">
+                      <intent-filter>
+                          <action android:name=\"android.intent.action.MEDIA_BUTTON\"/>
+                      </intent-filter>
+                  </receiver>
+
+                  <meta-data
+                      android:name=\"flutterEmbedding\"
+                      android:value=\"2\"/>
+              </application>
+          </manifest>
+          '''
+          open('android/app/src/main/AndroidManifest.xml', 'w').write(manifest)
+
+          # Generate BeatBox PNG launcher icon
           def make_png(size):
               raw = bytearray()
               cx = cy = size / 2.0
-              r_outer = size * 0.46
-              r_inner = size * 0.39
+              r_inner = size * 0.40
               for y in range(size):
                   raw.append(0)
                   for x in range(size):
                       dx, dy = x - cx, y - cy
                       dist = (dx*dx + dy*dy) ** 0.5
                       nx, ny = dx / size, dy / size
-                      # Equalizer bars inside center
                       in_bar = (
                           (-0.18 <= nx <= -0.10 and abs(ny) <= 0.14) or
                           (-0.04 <= nx <= 0.04 and abs(ny) <= 0.24) or
                           (0.10 <= nx <= 0.18 and abs(ny) <= 0.17)
                       )
-                      if dist <= r_inner:
-                          if in_bar:
-                              raw.extend((18, 18, 18, 255))
-                          else:
-                              raw.extend((29, 185, 84, 255))
-                      elif dist <= r_outer:
-                          raw.extend((18, 18, 18, 255))
+                      if dist <= r_inner and not in_bar:
+                          raw.extend((29, 185, 84, 255))
                       else:
                           raw.extend((18, 18, 18, 255))
               def chunk(tag, data):

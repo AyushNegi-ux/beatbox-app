@@ -5,13 +5,46 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'screens/now_playing_screen.dart';
 import 'services/jiosaavn_service.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await JustAudioBackground.init(
+    androidNotificationChannelId: 'com.beatbox.music.channel.audio',
+    androidNotificationChannelName: 'BeatBox Playback',
+    androidNotificationOngoing: true,
+  );
   runApp(const BeatBoxApp());
+}
+
+class UserPlaylist {
+  final String id;
+  final String name;
+  final List<SongItem> songs;
+
+  UserPlaylist({
+    required this.id,
+    required this.name,
+    required this.songs,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'songs': songs.map((s) => s.toJson()).toList(),
+      };
+
+  factory UserPlaylist.fromJson(Map<String, dynamic> json) => UserPlaylist(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        songs: ((json['songs'] as List<dynamic>?) ?? [])
+            .map((e) => SongItem.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
 }
 
 class BeatBoxApp extends StatelessWidget {
@@ -39,7 +72,6 @@ class BeatBoxApp extends StatelessWidget {
   }
 }
 
-/// Custom glowing BeatBox logo widget for the header
 class BeatBoxLogo extends StatelessWidget {
   const BeatBoxLogo({super.key});
 
@@ -49,8 +81,8 @@ class BeatBoxLogo extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 36,
-          height: 36,
+          width: 34,
+          height: 34,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             gradient: const LinearGradient(
@@ -69,40 +101,25 @@ class BeatBoxLogo extends StatelessWidget {
           child: const Icon(
             Icons.graphic_eq_rounded,
             color: Colors.black,
-            size: 22,
+            size: 20,
           ),
         ),
-        const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            RichText(
-              text: const TextSpan(
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -0.5,
-                ),
-                children: [
-                  TextSpan(text: 'Beat', style: TextStyle(color: Colors.white)),
-                  TextSpan(
-                    text: 'Box',
-                    style: TextStyle(color: Color(0xFF1DB954)),
-                  ),
-                ],
-              ),
+        const SizedBox(width: 9),
+        RichText(
+          text: const TextSpan(
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w900,
+              letterSpacing: -0.5,
             ),
-            const Text(
-              '320KBPS · OFFLINE READY',
-              style: TextStyle(
-                fontSize: 8.5,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.1,
-                color: Colors.white54,
+            children: [
+              TextSpan(text: 'Beat', style: TextStyle(color: Colors.white)),
+              TextSpan(
+                text: 'Box',
+                style: TextStyle(color: Color(0xFF1DB954)),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );
@@ -117,25 +134,26 @@ class BeatBoxHome extends StatefulWidget {
 }
 
 class _BeatBoxHomeState extends State<BeatBoxHome> {
-  // Dual AudioPlayers to support smooth Spotify/Apple Music-style Crossfade
-  final AudioPlayer _playerA = AudioPlayer();
-  final AudioPlayer _playerB = AudioPlayer();
-  bool _usingPlayerA = true;
-
-  AudioPlayer get _activePlayer => _usingPlayerA ? _playerA : _playerB;
-  AudioPlayer get _standbyPlayer => _usingPlayerA ? _playerB : _playerA;
-
+  final AudioPlayer _player = AudioPlayer();
   final TextEditingController _searchController = TextEditingController();
 
-  int _tabIndex = 0; // 0 = Discover, 1 = Liked, 2 = Offline
+  int _tabIndex = 0; // 0 = Home, 1 = Search, 2 = Library
+  int _libraryFilter = 0; // 0 = Playlists, 1 = Liked, 2 = Offline
+  UserPlaylist? _selectedPlaylist;
+
   bool _isSearching = false;
+  bool _isLoadingHome = true;
   bool _isLoadingAudio = false;
   bool _isFullPlayerOpen = false;
   String? _errorMsg;
 
+  List<SongItem> _trendingSongs = [];
+  List<SongItem> _romanticSongs = [];
+  List<SongItem> _recentlyPlayed = [];
   List<SongItem> _searchResults = [];
   List<SongItem> _likedSongs = [];
   List<SongItem> _downloadedSongs = [];
+  List<UserPlaylist> _playlists = [];
   final Set<String> _downloadingIds = {};
 
   List<SongItem> _queue = [];
@@ -144,9 +162,12 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
   bool _isPlaying = false;
   bool _shuffle = false;
   bool _repeat = false;
-  int _crossfadeSeconds = 5; // Default 5s crossfade like Spotify
+  int _crossfadeSeconds = 5;
   int _crossfadeTriggeredIndex = -1;
-  Timer? _crossfadeTimer;
+  bool _isCrossfading = false;
+
+  Timer? _sleepTimer;
+  int? _sleepTimerMinutesLeft;
 
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
@@ -169,19 +190,47 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
   void initState() {
     super.initState();
     _loadSavedData();
-    _attachPlayerListeners(_playerA, isA: true);
-    _attachPlayerListeners(_playerB, isA: false);
-    _performSearch('Trending Hindi');
+    _setupPlayerListeners();
+    _loadHomeFeeds();
   }
 
-  void _attachPlayerListeners(AudioPlayer player, {required bool isA}) {
-    player.positionStream.listen((pos) {
-      if (!mounted || _usingPlayerA != isA) return;
+  String _greetingText() {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good morning';
+    if (hour < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+
+  Future<void> _loadHomeFeeds() async {
+    try {
+      final results = await Future.wait([
+        JioSaavnService.searchSongs('Trending Hindi Top Hits'),
+        JioSaavnService.searchSongs('Romantic Bollywood Hits'),
+      ]);
+      if (mounted) {
+        setState(() {
+          _trendingSongs = results[0];
+          _romanticSongs = results[1];
+          if (_searchResults.isEmpty) {
+            _searchResults = results[0];
+          }
+          _isLoadingHome = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingHome = false);
+    }
+  }
+
+  void _setupPlayerListeners() {
+    _player.positionStream.listen((pos) {
+      if (!mounted) return;
       setState(() => _position = pos);
 
-      // Auto-trigger Crossfade before song ends
+      // Smooth fade-out -> switch -> fade-in crossfade before song ends
       if (_crossfadeSeconds > 0 &&
           _isPlaying &&
+          !_isCrossfading &&
           _duration.inSeconds > _crossfadeSeconds + 3 &&
           _crossfadeTriggeredIndex != _currentIndex &&
           _queue.length > 1) {
@@ -189,18 +238,17 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
         if (remaining.inMilliseconds <= _crossfadeSeconds * 1000 &&
             remaining.inMilliseconds > 300) {
           _crossfadeTriggeredIndex = _currentIndex;
-          _startCrossfadeToNext();
+          _crossfadeToNext();
         }
       }
     });
 
-    player.durationStream.listen((dur) {
-      if (!mounted || _usingPlayerA != isA || dur == null) return;
-      setState(() => _duration = dur);
+    _player.durationStream.listen((dur) {
+      if (mounted && dur != null) setState(() => _duration = dur);
     });
 
-    player.playerStateStream.listen((state) {
-      if (!mounted || _usingPlayerA != isA) return;
+    _player.playerStateStream.listen((state) {
+      if (!mounted) return;
       setState(() {
         _isPlaying = state.playing;
         if (state.processingState == ProcessingState.ready ||
@@ -212,24 +260,25 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
         }
       });
 
-      if (state.processingState == ProcessingState.completed) {
+      if (state.processingState == ProcessingState.completed && !_isCrossfading) {
         if (_repeat) {
-          player.seek(Duration.zero);
-          unawaited(player.play());
+          _player.seek(Duration.zero);
+          unawaited(_player.play());
         } else {
           _playNext(allowCrossfade: false);
         }
       }
     });
 
-    player.playbackEventStream.listen(
+    _player.playbackEventStream.listen(
       (_) {},
       onError: (Object e, StackTrace st) {
-        if (!mounted || _usingPlayerA != isA) return;
-        setState(() {
-          _isLoadingAudio = false;
-          _errorMsg = 'Playback error: ${e.toString()}';
-        });
+        if (mounted) {
+          setState(() {
+            _isLoadingAudio = false;
+            _errorMsg = 'Playback error: ${e.toString()}';
+          });
+        }
       },
     );
   }
@@ -238,6 +287,8 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
     final prefs = await SharedPreferences.getInstance();
     final likedRaw = prefs.getStringList('beatbox_liked_v2') ?? [];
     final downloadedRaw = prefs.getStringList('beatbox_downloaded_v1') ?? [];
+    final recentRaw = prefs.getStringList('beatbox_recent_v1') ?? [];
+    final playlistsRaw = prefs.getStringList('beatbox_playlists_v1') ?? [];
     final savedCrossfade = prefs.getInt('beatbox_crossfade_sec') ?? 5;
 
     final validDownloads = <SongItem>[];
@@ -254,33 +305,41 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
         _likedSongs = likedRaw
             .map((s) => SongItem.fromJson(jsonDecode(s) as Map<String, dynamic>))
             .toList();
+        _recentlyPlayed = recentRaw
+            .map((s) => SongItem.fromJson(jsonDecode(s) as Map<String, dynamic>))
+            .toList();
+        _playlists = playlistsRaw
+            .map((p) =>
+                UserPlaylist.fromJson(jsonDecode(p) as Map<String, dynamic>))
+            .toList();
         _downloadedSongs = validDownloads;
       });
     }
   }
 
-  Future<void> _saveLikedSongs() async {
+  Future<void> _saveList(String key, List<String> items) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(
-      'beatbox_liked_v2',
-      _likedSongs.map((s) => jsonEncode(s.toJson())).toList(),
-    );
+    await prefs.setStringList(key, items);
   }
 
-  Future<void> _saveDownloadedSongs() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(
-      'beatbox_downloaded_v1',
-      _downloadedSongs.map((s) => jsonEncode(s.toJson())).toList(),
+  void _recordRecentlyPlayed(SongItem song) {
+    setState(() {
+      _recentlyPlayed.removeWhere((s) => s.id == song.id);
+      _recentlyPlayed.insert(0, song);
+      if (_recentlyPlayed.length > 15) {
+        _recentlyPlayed = _recentlyPlayed.sublist(0, 15);
+      }
+    });
+    _saveList(
+      'beatbox_recent_v1',
+      _recentlyPlayed.map((s) => jsonEncode(s.toJson())).toList(),
     );
   }
 
   Future<void> _setCrossfadeSeconds(int seconds) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('beatbox_crossfade_sec', seconds);
-    if (mounted) {
-      setState(() => _crossfadeSeconds = seconds);
-    }
+    if (mounted) setState(() => _crossfadeSeconds = seconds);
   }
 
   bool _isLiked(String id) => _likedSongs.any((s) => s.id == id);
@@ -300,14 +359,16 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
         _likedSongs.insert(0, song);
       }
     });
-    _saveLikedSongs();
+    _saveList(
+      'beatbox_liked_v2',
+      _likedSongs.map((s) => jsonEncode(s.toJson())).toList(),
+    );
   }
 
   Future<void> _downloadSong(SongItem song) async {
     if (_downloadingIds.contains(song.id) || _findDownloaded(song.id) != null) {
       return;
     }
-
     setState(() {
       _downloadingIds.add(song.id);
       _errorMsg = null;
@@ -333,10 +394,11 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
       final savedSong = song.copyWith(localPath: filePath);
 
       if (mounted) {
-        setState(() {
-          _downloadedSongs.insert(0, savedSong);
-        });
-        await _saveDownloadedSongs();
+        setState(() => _downloadedSongs.insert(0, savedSong));
+        await _saveList(
+          'beatbox_downloaded_v1',
+          _downloadedSongs.map((s) => jsonEncode(s.toJson())).toList(),
+        );
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Downloaded "${song.title}" for offline listening'),
@@ -347,28 +409,23 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() {
-          _errorMsg = 'Download failed: ${e.toString()}';
-        });
+        setState(() => _errorMsg = 'Download failed: ${e.toString()}');
       }
     } finally {
-      if (mounted) {
-        setState(() => _downloadingIds.remove(song.id));
-      }
+      if (mounted) setState(() => _downloadingIds.remove(song.id));
     }
   }
 
   Future<void> _deleteDownload(SongItem song) async {
     if (song.localPath != null) {
       final f = File(song.localPath!);
-      if (await f.exists()) {
-        await f.delete();
-      }
+      if (await f.exists()) await f.delete();
     }
-    setState(() {
-      _downloadedSongs.removeWhere((s) => s.id == song.id);
-    });
-    await _saveDownloadedSongs();
+    setState(() => _downloadedSongs.removeWhere((s) => s.id == song.id));
+    await _saveList(
+      'beatbox_downloaded_v1',
+      _downloadedSongs.map((s) => jsonEncode(s.toJson())).toList(),
+    );
   }
 
   Future<void> _performSearch(String query) async {
@@ -390,16 +447,12 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
           }
         });
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
-        setState(() {
-          _errorMsg = 'Search failed. Check internet or try Offline tab.';
-        });
+        setState(() => _errorMsg = 'Search failed. Check internet connection.');
       }
     } finally {
-      if (mounted) {
-        setState(() => _isSearching = false);
-      }
+      if (mounted) setState(() => _isSearching = false);
     }
   }
 
@@ -407,78 +460,62 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
     if (_queue.isEmpty) return -1;
     if (_shuffle && _queue.length > 1) {
       var next = Random().nextInt(_queue.length);
-      if (next == _currentIndex) {
-        next = (_currentIndex + 1) % _queue.length;
-      }
+      if (next == _currentIndex) next = (_currentIndex + 1) % _queue.length;
       return next;
     }
     return (_currentIndex + 1) % _queue.length;
   }
 
-  Future<void> _loadTrackIntoPlayer(AudioPlayer player, SongItem song) async {
-    final offlineVersion = _findDownloaded(song.id);
-    if (offlineVersion?.localPath != null &&
-        await File(offlineVersion!.localPath!).exists()) {
-      await player.setFilePath(offlineVersion.localPath!);
-    } else {
-      await player.setUrl(song.streamUrl).timeout(const Duration(seconds: 15));
+  Future<AudioSource> _buildAudioSource(SongItem song) async {
+    final mediaItem = MediaItem(
+      id: song.id,
+      title: song.title,
+      artist: song.artist,
+      album: song.album.isNotEmpty ? song.album : 'BeatBox',
+      artUri: song.thumbnail.isNotEmpty ? Uri.parse(song.thumbnail) : null,
+      duration: Duration(seconds: song.durationSeconds),
+    );
+
+    final offline = _findDownloaded(song.id);
+    if (offline?.localPath != null && await File(offline!.localPath!).exists()) {
+      return AudioSource.file(offline.localPath!, tag: mediaItem);
+    }
+    return AudioSource.uri(Uri.parse(song.streamUrl), tag: mediaItem);
+  }
+
+  Future<void> _fadeVolume(double from, double to, int durationMs) async {
+    const steps = 10;
+    final stepMs = max(25, durationMs ~/ steps);
+    for (int i = 1; i <= steps; i++) {
+      final v = from + (to - from) * (i / steps);
+      await _player.setVolume(v.clamp(0.0, 1.0));
+      await Future.delayed(Duration(milliseconds: stepMs));
     }
   }
 
-  void _cancelCrossfade() {
-    _crossfadeTimer?.cancel();
-    _crossfadeTimer = null;
-  }
-
-  Future<void> _startCrossfadeToNext() async {
+  Future<void> _crossfadeToNext() async {
     final nextIdx = _getNextIndex();
     if (nextIdx < 0) return;
 
-    final outgoing = _activePlayer;
-    final incoming = _standbyPlayer;
-    final nextSong = _queue[nextIdx];
-
-    _cancelCrossfade();
-
+    _isCrossfading = true;
+    final fadeMs = max(600, (_crossfadeSeconds * 500));
     try {
-      await incoming.stop();
-      await incoming.setVolume(0.0);
-      await _loadTrackIntoPlayer(incoming, nextSong);
-      unawaited(incoming.play());
-
-      // Switch active reference immediately so UI updates to the new song
-      if (mounted) {
-        setState(() {
-          _usingPlayerA = !_usingPlayerA;
-          _currentIndex = nextIdx;
-          _crossfadeTriggeredIndex = -1;
-          _position = Duration.zero;
-          _duration = Duration(seconds: nextSong.durationSeconds);
-          _isPlaying = true;
-          _isLoadingAudio = false;
-        });
-      }
-
-      final steps = max(1, (_crossfadeSeconds * 10));
-      int currentStep = 0;
-
-      _crossfadeTimer = Timer.periodic(
-        const Duration(milliseconds: 100),
-        (timer) async {
-          currentStep++;
-          final progress = (currentStep / steps).clamp(0.0, 1.0);
-          await outgoing.setVolume((1.0 - progress).clamp(0.0, 1.0));
-          await incoming.setVolume(progress);
-
-          if (currentStep >= steps) {
-            timer.cancel();
-            await outgoing.stop();
-            await outgoing.setVolume(1.0);
-          }
-        },
-      );
+      await _fadeVolume(1.0, 0.05, fadeMs);
+      final nextSong = _queue[nextIdx];
+      setState(() {
+        _currentIndex = nextIdx;
+        _crossfadeTriggeredIndex = -1;
+        _position = Duration.zero;
+        _duration = Duration(seconds: nextSong.durationSeconds);
+      });
+      _recordRecentlyPlayed(nextSong);
+      await _player.setAudioSource(await _buildAudioSource(nextSong));
+      unawaited(_player.play());
+      await _fadeVolume(0.05, 1.0, fadeMs);
     } catch (_) {
-      await outgoing.setVolume(1.0);
+      await _player.setVolume(1.0);
+    } finally {
+      _isCrossfading = false;
     }
   }
 
@@ -491,18 +528,13 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
       if (openFullPlayer && !_isFullPlayerOpen) {
         setState(() => _isFullPlayerOpen = true);
       } else {
-        if (_isPlaying) {
-          await _activePlayer.pause();
-        } else {
-          unawaited(_activePlayer.play());
-        }
+        await _togglePlayPause();
       }
       return;
     }
 
-    _cancelCrossfade();
-    await _standbyPlayer.stop();
-    await _activePlayer.setVolume(1.0);
+    _isCrossfading = false;
+    await _player.setVolume(1.0);
 
     final idx = list.indexWhere((s) => s.id == song.id);
     setState(() {
@@ -513,15 +545,16 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
       _errorMsg = null;
       _position = Duration.zero;
       _duration = Duration(seconds: song.durationSeconds);
-      if (openFullPlayer) {
-        _isFullPlayerOpen = true;
-      }
+      if (openFullPlayer) _isFullPlayerOpen = true;
     });
 
+    _recordRecentlyPlayed(song);
+
     try {
-      await _activePlayer.stop();
-      await _loadTrackIntoPlayer(_activePlayer, song);
-      unawaited(_activePlayer.play());
+      await _player.stop();
+      final source = await _buildAudioSource(song);
+      await _player.setAudioSource(source).timeout(const Duration(seconds: 15));
+      unawaited(_player.play());
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -535,16 +568,16 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
   Future<void> _togglePlayPause() async {
     if (_currentSong == null) return;
     if (_isPlaying) {
-      await _activePlayer.pause();
+      await _player.pause();
     } else {
-      unawaited(_activePlayer.play());
+      unawaited(_player.play());
     }
   }
 
   Future<void> _playNext({bool allowCrossfade = true}) async {
     if (_queue.isEmpty) return;
     if (allowCrossfade && _crossfadeSeconds > 0 && _isPlaying && _queue.length > 1) {
-      await _startCrossfadeToNext();
+      await _crossfadeToNext();
       return;
     }
     final nextIdx = _getNextIndex();
@@ -556,11 +589,144 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
   Future<void> _playPrev() async {
     if (_queue.isEmpty) return;
     if (_position.inSeconds > 3) {
-      await _activePlayer.seek(Duration.zero);
+      await _player.seek(Duration.zero);
       return;
     }
     final prevIdx = (_currentIndex - 1 + _queue.length) % _queue.length;
     await _playSongFromList(_queue[prevIdx], _queue, openFullPlayer: false);
+  }
+
+  void _startSleepTimer(int minutes) {
+    _sleepTimer?.cancel();
+    if (minutes <= 0) {
+      setState(() => _sleepTimerMinutesLeft = null);
+      return;
+    }
+    setState(() => _sleepTimerMinutesLeft = minutes);
+    _sleepTimer = Timer.periodic(const Duration(minutes: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final left = (_sleepTimerMinutesLeft ?? 1) - 1;
+      if (left <= 0) {
+        timer.cancel();
+        _player.pause();
+        setState(() => _sleepTimerMinutesLeft = null);
+      } else {
+        setState(() => _sleepTimerMinutesLeft = left);
+      }
+    });
+  }
+
+  void _showCreatePlaylistDialog({SongItem? initialSong}) {
+    final controller = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1E1E1E),
+        title: const Text('New Playlist'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'Playlist name...'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF1DB954),
+              foregroundColor: Colors.black,
+            ),
+            onPressed: () {
+              final name = controller.text.trim();
+              if (name.isEmpty) return;
+              final newPl = UserPlaylist(
+                id: 'pl_${DateTime.now().millisecondsSinceEpoch}',
+                name: name,
+                songs: initialSong != null ? [initialSong] : [],
+              );
+              setState(() => _playlists.insert(0, newPl));
+              _saveList(
+                'beatbox_playlists_v1',
+                _playlists.map((p) => jsonEncode(p.toJson())).toList(),
+              );
+              Navigator.pop(ctx);
+            },
+            child: const Text('Create'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showAddToPlaylistSheet(SongItem song) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E1E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const CircleAvatar(
+                backgroundColor: Color(0xFF1DB954),
+                child: Icon(Icons.add, color: Colors.black),
+              ),
+              title: const Text(
+                'Create New Playlist',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              onTap: () {
+                Navigator.pop(ctx);
+                _showCreatePlaylistDialog(initialSong: song);
+              },
+            ),
+            const Divider(color: Colors.white12),
+            if (_playlists.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  'No playlists yet. Create one above!',
+                  style: TextStyle(color: Colors.white60),
+                ),
+              )
+            else
+              ..._playlists.map(
+                (pl) => ListTile(
+                  leading: const Icon(Icons.queue_music, color: Colors.white70),
+                  title: Text(pl.name),
+                  subtitle: Text('${pl.songs.length} songs'),
+                  onTap: () {
+                    if (!pl.songs.any((s) => s.id == song.id)) {
+                      setState(() => pl.songs.add(song));
+                      _saveList(
+                        'beatbox_playlists_v1',
+                        _playlists.map((p) => jsonEncode(p.toJson())).toList(),
+                      );
+                    }
+                    Navigator.pop(ctx);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Added to "${pl.name}"'),
+                        backgroundColor: const Color(0xFF1DB954),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _showCrossfadeSheet() {
@@ -573,58 +739,161 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
       builder: (ctx) {
         final options = [0, 3, 5, 8, 12];
         return StatefulBuilder(
-          builder: (context, setModalState) {
-            return Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(Icons.graphic_eq, color: Color(0xFF1DB954)),
-                      SizedBox(width: 10),
-                      Text(
-                        'Crossfade Playback',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
+          builder: (context, setModalState) => Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.graphic_eq, color: Color(0xFF1DB954)),
+                    SizedBox(width: 10),
+                    Text(
+                      'Crossfade Playback',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Smoothly fades out the current song and fades in the next song.',
+                  style: TextStyle(color: Colors.white60, fontSize: 13),
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 10,
+                  children: options.map((sec) {
+                    final selected = _crossfadeSeconds == sec;
+                    return ChoiceChip(
+                      label: Text(sec == 0 ? 'Off' : '${sec}s'),
+                      selected: selected,
+                      selectedColor: const Color(0xFF1DB954),
+                      labelStyle: TextStyle(
+                        color: selected ? Colors.black : Colors.white,
+                        fontWeight: FontWeight.bold,
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Smoothly blends the end of one song into the next, like Spotify & Apple Music.',
-                    style: TextStyle(color: Colors.white60, fontSize: 13),
-                  ),
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 10,
-                    children: options.map((sec) {
-                      final selected = _crossfadeSeconds == sec;
-                      return ChoiceChip(
-                        label: Text(sec == 0 ? 'Off' : '${sec}s'),
-                        selected: selected,
-                        selectedColor: const Color(0xFF1DB954),
-                        labelStyle: TextStyle(
-                          color: selected ? Colors.black : Colors.white,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        onSelected: (_) {
-                          _setCrossfadeSeconds(sec);
-                          setModalState(() {});
-                        },
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-              ),
-            );
-          },
+                      onSelected: (_) {
+                        _setCrossfadeSeconds(sec);
+                        setModalState(() {});
+                      },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
+              ],
+            ),
+          ),
         );
       },
+    );
+  }
+
+  void _showSleepTimerSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E1E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        final options = [0, 15, 30, 45, 60];
+        return Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.bedtime_outlined, color: Color(0xFF1DB954)),
+                  SizedBox(width: 10),
+                  Text(
+                    'Sleep Timer',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 10,
+                children: options.map((m) {
+                  return ActionChip(
+                    label: Text(m == 0 ? 'Turn Off' : '$m min'),
+                    backgroundColor: const Color(0xFF282828),
+                    onPressed: () {
+                      _startSleepTimer(m);
+                      Navigator.pop(ctx);
+                    },
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 12),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showQueueSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E1E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Up Next Queue',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: ListView.builder(
+                itemCount: _queue.length,
+                itemBuilder: (_, i) {
+                  final s = _queue[i];
+                  final isCurrent = i == _currentIndex;
+                  return ListTile(
+                    leading: ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: Image.network(
+                        s.thumbnail,
+                        width: 44,
+                        height: 44,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                    title: Text(
+                      s.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isCurrent ? const Color(0xFF1DB954) : Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      s.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _playSongFromList(s, _queue, openFullPlayer: false);
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -636,9 +905,8 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
 
   @override
   void dispose() {
-    _cancelCrossfade();
-    _playerA.dispose();
-    _playerB.dispose();
+    _sleepTimer?.cancel();
+    _player.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -647,6 +915,7 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
     SongItem song,
     List<SongItem> list, {
     bool isOfflineTab = false,
+    VoidCallback? onRemoveFromPlaylist,
   }) {
     final isCurrent = _currentSong?.id == song.id;
     final liked = _isLiked(song.id);
@@ -654,17 +923,17 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
     final isDownloading = _downloadingIds.contains(song.id);
 
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
       leading: ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: Image.network(
           song.thumbnail,
-          width: 54,
-          height: 54,
+          width: 52,
+          height: 52,
           fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => Container(
-            width: 54,
-            height: 54,
+            width: 52,
+            height: 52,
             color: const Color(0xFF282828),
             child: const Icon(Icons.music_note, color: Color(0xFF1DB954)),
           ),
@@ -689,34 +958,27 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (isOfflineTab)
-            IconButton(
-              icon: const Icon(Icons.delete_outline, color: Colors.white54, size: 20),
-              tooltip: 'Remove download',
-              onPressed: () => _deleteDownload(song),
-            )
-          else if (isDownloading)
+          if (isDownloading)
             const SizedBox(
-              width: 36,
-              height: 36,
+              width: 34,
+              height: 34,
               child: Padding(
-                padding: EdgeInsets.all(9),
+                padding: EdgeInsets.all(8),
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
                   color: Color(0xFF1DB954),
                 ),
               ),
             )
-          else
+          else if (!isOfflineTab)
             IconButton(
               icon: Icon(
                 isDownloaded
                     ? Icons.download_done_rounded
                     : Icons.download_for_offline_outlined,
                 color: isDownloaded ? const Color(0xFF1DB954) : Colors.white54,
-                size: 21,
+                size: 20,
               ),
-              tooltip: isDownloaded ? 'Saved offline' : 'Download for offline',
               onPressed: () => _downloadSong(song),
             ),
           IconButton(
@@ -727,15 +989,32 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
             ),
             onPressed: () => _toggleLike(song),
           ),
-          IconButton(
-            icon: Icon(
-              isCurrent && _isPlaying
-                  ? Icons.pause_circle_filled
-                  : Icons.play_circle_fill,
-              color: const Color(0xFF1DB954),
-              size: 32,
-            ),
-            onPressed: () => _playSongFromList(song, list),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert, color: Colors.white54, size: 20),
+            color: const Color(0xFF242424),
+            onSelected: (val) {
+              if (val == 'playlist') _showAddToPlaylistSheet(song);
+              if (val == 'remove' && onRemoveFromPlaylist != null) {
+                onRemoveFromPlaylist();
+              }
+              if (val == 'delete_dl') _deleteDownload(song);
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: 'playlist',
+                child: Text('Add to Playlist'),
+              ),
+              if (onRemoveFromPlaylist != null)
+                const PopupMenuItem(
+                  value: 'remove',
+                  child: Text('Remove from Playlist'),
+                ),
+              if (isOfflineTab)
+                const PopupMenuItem(
+                  value: 'delete_dl',
+                  child: Text('Delete Download'),
+                ),
+            ],
           ),
         ],
       ),
@@ -743,7 +1022,215 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
     );
   }
 
-  Widget _buildDiscoverTab() {
+  Widget _buildHorizontalCarousel(String title, List<SongItem> songs) {
+    if (songs.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 10),
+          child: Text(
+            title,
+            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+          ),
+        ),
+        SizedBox(
+          height: 190,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: songs.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (_, i) {
+              final s = songs[i];
+              return GestureDetector(
+                onTap: () => _playSongFromList(s, songs),
+                child: SizedBox(
+                  width: 136,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.network(
+                          s.thumbnail,
+                          width: 136,
+                          height: 136,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        s.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                      ),
+                      Text(
+                        s.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white60,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHomeTab() {
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 16),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: Text(
+            _greetingText(),
+            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+          ),
+        ),
+        // 2-Column Spotify Quick-Pick Grid
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            childAspectRatio: 3.1,
+            children: [
+              _quickGridCard(
+                title: 'Liked Songs',
+                icon: Icons.favorite,
+                gradient: const [Color(0xFF4F46E5), Color(0xFF1DB954)],
+                onTap: () => setState(() {
+                  _tabIndex = 2;
+                  _libraryFilter = 1;
+                  _selectedPlaylist = null;
+                }),
+              ),
+              _quickGridCard(
+                title: 'Offline (${_downloadedSongs.length})',
+                icon: Icons.offline_pin,
+                gradient: const [Color(0xFF059669), Color(0xFF10B981)],
+                onTap: () => setState(() {
+                  _tabIndex = 2;
+                  _libraryFilter = 2;
+                  _selectedPlaylist = null;
+                }),
+              ),
+              ..._trendingSongs.take(2).map(
+                    (s) => GestureDetector(
+                      onTap: () => _playSongFromList(s, _trendingSongs),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF242424),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: const BorderRadius.horizontal(
+                                left: Radius.circular(6),
+                              ),
+                              child: Image.network(
+                                s.thumbnail,
+                                width: 52,
+                                height: 52,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                s.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+            ],
+          ),
+        ),
+        if (_isLoadingHome)
+          const Padding(
+            padding: EdgeInsets.all(32),
+            child: Center(
+              child: CircularProgressIndicator(color: Color(0xFF1DB954)),
+            ),
+          )
+        else ...[
+          _buildHorizontalCarousel('Recently Played', _recentlyPlayed),
+          _buildHorizontalCarousel('Trending Now', _trendingSongs),
+          _buildHorizontalCarousel('Romantic Hits', _romanticSongs),
+        ],
+      ],
+    );
+  }
+
+  Widget _quickGridCard({
+    required String title,
+    required IconData icon,
+    required List<Color> gradient,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFF242424),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 52,
+              height: double.infinity,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(colors: gradient),
+                borderRadius: const BorderRadius.horizontal(
+                  left: Radius.circular(6),
+                ),
+              ),
+              child: Icon(icon, color: Colors.white, size: 22),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSearchTab() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -754,7 +1241,7 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
             textInputAction: TextInputAction.search,
             onSubmitted: _performSearch,
             decoration: InputDecoration(
-              hintText: 'Search Bollywood, Punjabi, English songs...',
+              hintText: 'What do you want to listen to?',
               hintStyle: const TextStyle(color: Colors.white54, fontSize: 13),
               prefixIcon: const Icon(Icons.search, color: Colors.white70),
               suffixIcon: IconButton(
@@ -800,7 +1287,7 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
               style: const TextStyle(color: Colors.amber, fontSize: 12),
             ),
           ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         Expanded(
           child: _isSearching
               ? const Center(
@@ -816,56 +1303,180 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
     );
   }
 
-  Widget _buildLikedTab() {
-    if (_likedSongs.isEmpty) {
-      return const Center(
-        child: Text(
-          'No liked songs yet.\nTap the heart icon on any song!',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: Colors.white60, fontSize: 14),
-        ),
+  Widget _buildLibraryTab() {
+    if (_selectedPlaylist != null) {
+      final pl = _selectedPlaylist!;
+      return Column(
+        children: [
+          ListTile(
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back),
+              onPressed: () => setState(() => _selectedPlaylist = null),
+            ),
+            title: Text(
+              pl.name,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            subtitle: Text('${pl.songs.length} songs'),
+            trailing: IconButton(
+              icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+              onPressed: () {
+                setState(() {
+                  _playlists.removeWhere((p) => p.id == pl.id);
+                  _selectedPlaylist = null;
+                });
+                _saveList(
+                  'beatbox_playlists_v1',
+                  _playlists.map((p) => jsonEncode(p.toJson())).toList(),
+                );
+              },
+            ),
+          ),
+          Expanded(
+            child: pl.songs.isEmpty
+                ? const Center(
+                    child: Text(
+                      'Empty playlist. Tap ⋮ on any song to add!',
+                      style: TextStyle(color: Colors.white60),
+                    ),
+                  )
+                : ListView.builder(
+                    itemCount: pl.songs.length,
+                    itemBuilder: (_, i) => _buildSongTile(
+                      pl.songs[i],
+                      pl.songs,
+                      onRemoveFromPlaylist: () {
+                        setState(() => pl.songs.removeAt(i));
+                        _saveList(
+                          'beatbox_playlists_v1',
+                          _playlists.map((p) => jsonEncode(p.toJson())).toList(),
+                        );
+                      },
+                    ),
+                  ),
+          ),
+        ],
       );
     }
 
-    return ListView.builder(
-      itemCount: _likedSongs.length,
-      itemBuilder: (_, i) => _buildSongTile(_likedSongs[i], _likedSongs),
-    );
-  }
-
-  Widget _buildOfflineTab() {
-    if (_downloadedSongs.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
             children: [
-              Icon(Icons.offline_pin_outlined, size: 52, color: Colors.white30),
-              SizedBox(height: 12),
-              Text(
-                'No offline songs yet',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ChoiceChip(
+                label: const Text('Playlists'),
+                selected: _libraryFilter == 0,
+                selectedColor: const Color(0xFF1DB954),
+                labelStyle: TextStyle(
+                  color: _libraryFilter == 0 ? Colors.black : Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+                onSelected: (_) => setState(() => _libraryFilter = 0),
               ),
-              SizedBox(height: 6),
-              Text(
-                'Tap the download icon on any song to listen offline without internet!',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white60, fontSize: 13),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: Text('Liked (${_likedSongs.length})'),
+                selected: _libraryFilter == 1,
+                selectedColor: const Color(0xFF1DB954),
+                labelStyle: TextStyle(
+                  color: _libraryFilter == 1 ? Colors.black : Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+                onSelected: (_) => setState(() => _libraryFilter = 1),
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: Text('Offline (${_downloadedSongs.length})'),
+                selected: _libraryFilter == 2,
+                selectedColor: const Color(0xFF1DB954),
+                labelStyle: TextStyle(
+                  color: _libraryFilter == 2 ? Colors.black : Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+                onSelected: (_) => setState(() => _libraryFilter = 2),
+              ),
+              const Spacer(),
+              IconButton(
+                icon: const Icon(Icons.add_circle, color: Color(0xFF1DB954)),
+                tooltip: 'New Playlist',
+                onPressed: () => _showCreatePlaylistDialog(),
               ),
             ],
           ),
         ),
-      );
-    }
-
-    return ListView.builder(
-      itemCount: _downloadedSongs.length,
-      itemBuilder: (_, i) => _buildSongTile(
-        _downloadedSongs[i],
-        _downloadedSongs,
-        isOfflineTab: true,
-      ),
+        Expanded(
+          child: _libraryFilter == 0
+              ? (_playlists.isEmpty
+                  ? Center(
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF1DB954),
+                          foregroundColor: Colors.black,
+                        ),
+                        onPressed: () => _showCreatePlaylistDialog(),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Create Your First Playlist'),
+                      ),
+                    )
+                  : ListView.builder(
+                      itemCount: _playlists.length,
+                      itemBuilder: (_, i) {
+                        final pl = _playlists[i];
+                        return ListTile(
+                          leading: Container(
+                            width: 50,
+                            height: 50,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF282828),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Icon(
+                              Icons.queue_music,
+                              color: Color(0xFF1DB954),
+                            ),
+                          ),
+                          title: Text(
+                            pl.name,
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: Text('${pl.songs.length} songs'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => setState(() => _selectedPlaylist = pl),
+                        );
+                      },
+                    ))
+              : _libraryFilter == 1
+                  ? (_likedSongs.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'No liked songs yet.',
+                            style: TextStyle(color: Colors.white60),
+                          ),
+                        )
+                      : ListView.builder(
+                          itemCount: _likedSongs.length,
+                          itemBuilder: (_, i) =>
+                              _buildSongTile(_likedSongs[i], _likedSongs),
+                        ))
+                  : (_downloadedSongs.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'No offline downloads yet.',
+                            style: TextStyle(color: Colors.white60),
+                          ),
+                        )
+                      : ListView.builder(
+                          itemCount: _downloadedSongs.length,
+                          itemBuilder: (_, i) => _buildSongTile(
+                            _downloadedSongs[i],
+                            _downloadedSongs,
+                            isOfflineTab: true,
+                          ),
+                        )),
+        ),
+      ],
     );
   }
 
@@ -884,7 +1495,7 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
           color: Color(0xFF1E1E1E),
           border: Border(top: BorderSide(color: Colors.white12)),
         ),
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -960,35 +1571,11 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
                 ),
               ],
             ),
-            Row(
-              children: [
-                Text(
-                  _formatDuration(_position),
-                  style: const TextStyle(fontSize: 10, color: Colors.white60),
-                ),
-                Expanded(
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      trackHeight: 2.5,
-                      thumbShape:
-                          const RoundSliderThumbShape(enabledThumbRadius: 6),
-                    ),
-                    child: Slider(
-                      activeColor: const Color(0xFF1DB954),
-                      inactiveColor: Colors.white24,
-                      min: 0,
-                      max: maxSec,
-                      value: curSec,
-                      onChanged: (val) =>
-                          _activePlayer.seek(Duration(seconds: val.toInt())),
-                    ),
-                  ),
-                ),
-                Text(
-                  _formatDuration(_duration),
-                  style: const TextStyle(fontSize: 10, color: Colors.white60),
-                ),
-              ],
+            LinearProgressIndicator(
+              value: (curSec / maxSec).clamp(0.0, 1.0),
+              minHeight: 2.5,
+              backgroundColor: Colors.white12,
+              valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF1DB954)),
             ),
           ],
         ),
@@ -998,7 +1585,6 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
 
   @override
   Widget build(BuildContext context) {
-    // Full-Page Now Playing View when a song is opened
     if (_isFullPlayerOpen && _currentSong != null) {
       final song = _currentSong!;
       return PopScope(
@@ -1018,27 +1604,31 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
           shuffle: _shuffle,
           repeat: _repeat,
           crossfadeSeconds: _crossfadeSeconds,
+          sleepTimerMinutesLeft: _sleepTimerMinutesLeft,
           onClose: () => setState(() => _isFullPlayerOpen = false),
           onTogglePlay: _togglePlayPause,
           onPrev: _playPrev,
           onNext: () => _playNext(),
-          onSeek: (dur) => _activePlayer.seek(dur),
+          onSeek: (dur) => _player.seek(dur),
           onToggleLike: () => _toggleLike(song),
           onDownload: () => _downloadSong(song),
           onToggleShuffle: () => setState(() => _shuffle = !_shuffle),
           onToggleRepeat: () => setState(() => _repeat = !_repeat),
           onOpenCrossfadeSettings: _showCrossfadeSheet,
+          onOpenQueue: _showQueueSheet,
+          onOpenSleepTimer: _showSleepTimerSheet,
+          onAddToPlaylist: () => _showAddToPlaylistSheet(song),
         ),
       );
     }
 
     Widget bodyTab;
     if (_tabIndex == 0) {
-      bodyTab = _buildDiscoverTab();
+      bodyTab = _buildHomeTab();
     } else if (_tabIndex == 1) {
-      bodyTab = _buildLikedTab();
+      bodyTab = _buildSearchTab();
     } else {
-      bodyTab = _buildOfflineTab();
+      bodyTab = _buildLibraryTab();
     }
 
     return Scaffold(
@@ -1054,7 +1644,9 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
                 color: Color(0xFF1DB954),
               ),
               label: Text(
-                _crossfadeSeconds > 0 ? 'Crossfade ${_crossfadeSeconds}s' : 'Crossfade Off',
+                _crossfadeSeconds > 0
+                    ? 'Crossfade ${_crossfadeSeconds}s'
+                    : 'Crossfade Off',
                 style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
               ),
               backgroundColor: const Color(0xFF242424),
@@ -1075,25 +1667,22 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
         selectedItemColor: const Color(0xFF1DB954),
         unselectedItemColor: Colors.white54,
         currentIndex: _tabIndex,
-        onTap: (idx) => setState(() => _tabIndex = idx),
-        items: [
-          const BottomNavigationBarItem(
-            icon: Icon(Icons.explore),
-            label: 'Discover',
-          ),
-          const BottomNavigationBarItem(
-            icon: Icon(Icons.favorite),
-            label: 'Liked',
+        onTap: (idx) => setState(() {
+          _tabIndex = idx;
+          if (idx != 2) _selectedPlaylist = null;
+        }),
+        items: const [
+          BottomNavigationBarItem(
+            icon: Icon(Icons.home_filled),
+            label: 'Home',
           ),
           BottomNavigationBarItem(
-            icon: Badge(
-              isLabelVisible: _downloadedSongs.isNotEmpty,
-              label: Text('${_downloadedSongs.length}'),
-              backgroundColor: const Color(0xFF1DB954),
-              textColor: Colors.black,
-              child: const Icon(Icons.offline_pin),
-            ),
-            label: 'Offline',
+            icon: Icon(Icons.search),
+            label: 'Search',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.library_music),
+            label: 'Your Library',
           ),
         ],
       ),
