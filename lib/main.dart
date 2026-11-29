@@ -171,9 +171,18 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
 
   // Look & Feel settings
   Color _accentColor = const Color(0xFF1DB954);
+  Color? _dynamicAlbumColor;
+  bool _dynamicThemeFromArt = true;
   bool _amoledMode = false;
-  String _playerBgStyle = 'transparent'; // 'dynamic', 'transparent', 'amoled', 'midnight'
+  String _playerBgStyle = 'transparent'; // 'transparent', 'dynamic', 'amoled', 'midnight'
+  String _playerLayoutStyle = 'expressive'; // 'expressive', 'poster', 'vinyl', 'minimal'
   bool _sortAlpha = false;
+  String _selectedMood = 'All';
+
+  Color get _effectiveAccent =>
+      (_dynamicThemeFromArt && _dynamicAlbumColor != null)
+          ? _dynamicAlbumColor!
+          : _accentColor;
 
   // Listening Statistics
   int _totalPlays = 0;
@@ -333,7 +342,9 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
     final savedCrossfade = prefs.getInt('beatbox_crossfade_sec') ?? 5;
     final savedColor = prefs.getInt('beatbox_accent_color');
     final savedAmoled = prefs.getBool('beatbox_amoled') ?? false;
+    final savedDynamicArt = prefs.getBool('beatbox_dynamic_art') ?? true;
     final savedBg = prefs.getString('beatbox_player_bg') ?? 'transparent';
+    final savedLayout = prefs.getString('beatbox_player_layout') ?? 'expressive';
     final savedPlays = prefs.getInt('beatbox_total_plays') ?? 0;
     final savedSec = prefs.getInt('beatbox_total_sec') ?? 0;
 
@@ -350,7 +361,9 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
         _crossfadeSeconds = savedCrossfade;
         if (savedColor != null) _accentColor = Color(savedColor);
         _amoledMode = savedAmoled;
+        _dynamicThemeFromArt = savedDynamicArt;
         _playerBgStyle = savedBg;
+        _playerLayoutStyle = savedLayout;
         _totalPlays = savedPlays;
         _totalSecondsListened = savedSec;
         _likedSongs = likedRaw
@@ -930,6 +943,54 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
                   },
                 ),
                 const Text(
+                  'Player Layout Style (ArchiveTune)',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    ('expressive', 'Expressive'),
+                    ('poster', 'Poster'),
+                    ('vinyl', 'Vinyl Disc'),
+                    ('minimal', 'Minimal'),
+                  ].map((entry) {
+                    final selected = _playerLayoutStyle == entry.$1;
+                    return ChoiceChip(
+                      label: Text(entry.$2),
+                      selected: selected,
+                      selectedColor: _effectiveAccent,
+                      labelStyle: TextStyle(
+                        color: selected ? Colors.black : Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                      ),
+                      onSelected: (_) async {
+                        final prefs = await SharedPreferences.getInstance();
+                        await prefs.setString('beatbox_player_layout', entry.$1);
+                        setState(() => _playerLayoutStyle = entry.$1);
+                        setModalState(() {});
+                      },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  activeColor: _effectiveAccent,
+                  title: const Text(
+                    'Dynamic Color from Album Art',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  value: _dynamicThemeFromArt,
+                  onChanged: (val) async {
+                    final prefs = await SharedPreferences.getInstance();
+                    await prefs.setBool('beatbox_dynamic_art', val);
+                    setState(() => _dynamicThemeFromArt = val);
+                    setModalState(() {});
+                  },
+                ),
+                const Text(
                   'Player Background Style',
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                 ),
@@ -1470,16 +1531,54 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
   }
 
   Widget _buildHomeTab() {
+    final moods = ['All', 'Trending', 'Romantic', 'Lo-Fi', 'Punjabi', '90s'];
     return ListView(
       padding: const EdgeInsets.only(bottom: 16),
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
           child: Text(
             _greetingText(),
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900),
           ),
         ),
+        SizedBox(
+          height: 40,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: moods.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (_, i) {
+              final m = moods[i];
+              final sel = _selectedMood == m;
+              return ChoiceChip(
+                label: Text(m),
+                selected: sel,
+                selectedColor: _effectiveAccent,
+                backgroundColor: const Color(0xFF242424),
+                side: BorderSide.none,
+                labelStyle: TextStyle(
+                  color: sel ? Colors.black : Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+                onSelected: (_) async {
+                  setState(() => _selectedMood = m);
+                  if (m != 'All') {
+                    final list = await JioSaavnService.searchSongs('$m Hindi Songs');
+                    if (mounted && list.isNotEmpty) {
+                      setState(() => _trendingSongs = list);
+                    }
+                  } else {
+                    _loadHomeFeeds();
+                  }
+                },
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: GridView.count(
@@ -1998,18 +2097,27 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
     return GestureDetector(
       onTap: () => setState(() => _isFullPlayerOpen = true),
       child: Container(
+        margin: const EdgeInsets.fromLTRB(10, 4, 10, 6),
         decoration: BoxDecoration(
-          color: _amoledMode ? const Color(0xFF0B0B0B) : const Color(0xFF1E1E1E),
-          border: const Border(top: BorderSide(color: Colors.white12)),
+          color: _amoledMode ? const Color(0xFF121212) : const Color(0xFF222222),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: _effectiveAccent.withOpacity(0.35)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.45),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
+            ),
+          ],
         ),
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Row(
               children: [
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(10),
                   child: Image.network(
                     song.thumbnail,
                     width: 44,
@@ -2019,7 +2127,7 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
                       width: 44,
                       height: 44,
                       color: const Color(0xFF282828),
-                      child: Icon(Icons.music_note, color: _accentColor),
+                      child: Icon(Icons.music_note, color: _effectiveAccent),
                     ),
                   ),
                 ),
@@ -2047,7 +2155,7 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.skip_previous, color: Colors.white),
+                  icon: const Icon(Icons.skip_previous_rounded, color: Colors.white),
                   onPressed: _playPrev,
                 ),
                 _isLoadingAudio
@@ -2058,31 +2166,35 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
                           padding: const EdgeInsets.all(4),
                           child: CircularProgressIndicator(
                             strokeWidth: 2.5,
-                            color: _accentColor,
+                            color: _effectiveAccent,
                           ),
                         ),
                       )
-                    : IconButton(
+                    : IconButton.filled(
+                        style: IconButton.styleFrom(
+                          backgroundColor: _effectiveAccent,
+                          foregroundColor: Colors.black,
+                        ),
                         icon: Icon(
-                          _isPlaying
-                              ? Icons.pause_circle_filled
-                              : Icons.play_circle_fill,
-                          color: _accentColor,
-                          size: 36,
+                          _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
                         ),
                         onPressed: _togglePlayPause,
                       ),
                 IconButton(
-                  icon: const Icon(Icons.skip_next, color: Colors.white),
+                  icon: const Icon(Icons.skip_next_rounded, color: Colors.white),
                   onPressed: () => _playNext(),
                 ),
               ],
             ),
-            LinearProgressIndicator(
-              value: (curSec / maxSec).clamp(0.0, 1.0),
-              minHeight: 2.5,
-              backgroundColor: Colors.white12,
-              valueColor: AlwaysStoppedAnimation<Color>(_accentColor),
+            const SizedBox(height: 4),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: (curSec / maxSec).clamp(0.0, 1.0),
+                minHeight: 2.5,
+                backgroundColor: Colors.white12,
+                valueColor: AlwaysStoppedAnimation<Color>(_effectiveAccent),
+              ),
             ),
           ],
         ),
@@ -2101,8 +2213,9 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
         },
         child: NowPlayingScreen(
           song: song,
-          accentThemeColor: _accentColor,
+          accentThemeColor: _effectiveAccent,
           playerBgStyle: _playerBgStyle,
+          playerLayoutStyle: _playerLayoutStyle,
           isPlaying: _isPlaying,
           isLoadingAudio: _isLoadingAudio,
           position: _position,
@@ -2129,6 +2242,11 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
           onOpenQueue: _showQueueSheet,
           onOpenSleepTimer: _showSleepTimerSheet,
           onAddToPlaylist: () => _showAddToPlaylistSheet(song),
+          onAlbumColorExtracted: (c) {
+            if (mounted && _dynamicAlbumColor != c) {
+              setState(() => _dynamicAlbumColor = c);
+            }
+          },
         ),
       );
     }
@@ -2148,17 +2266,17 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
       backgroundColor: bgColor,
       appBar: AppBar(
         backgroundColor: bgColor,
-        title: BeatBoxLogo(accentColor: _accentColor),
+        title: BeatBoxLogo(accentColor: _effectiveAccent),
         actions: [
           IconButton(
-            icon: Icon(Icons.tune_rounded, color: _accentColor),
+            icon: Icon(Icons.tune_rounded, color: _effectiveAccent),
             tooltip: 'Audio, Effects & Look',
             onPressed: _showSoundAndThemeSheet,
           ),
           Padding(
             padding: const EdgeInsets.only(right: 10),
             child: ActionChip(
-              avatar: Icon(Icons.graphic_eq, size: 15, color: _accentColor),
+              avatar: Icon(Icons.graphic_eq, size: 15, color: _effectiveAccent),
               label: Text(
                 _crossfadeSeconds > 0 ? '${_crossfadeSeconds}s' : 'Off',
                 style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
@@ -2176,27 +2294,29 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
           _buildMiniPlayer(),
         ],
       ),
-      bottomNavigationBar: BottomNavigationBar(
+      bottomNavigationBar: NavigationBar(
         backgroundColor: bgColor,
-        selectedItemColor: _accentColor,
-        unselectedItemColor: Colors.white54,
-        currentIndex: _tabIndex,
-        onTap: (idx) => setState(() {
+        indicatorColor: _effectiveAccent.withOpacity(0.24),
+        selectedIndex: _tabIndex,
+        onDestinationSelected: (idx) => setState(() {
           _tabIndex = idx;
           if (idx != 2) _selectedPlaylist = null;
         }),
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_filled),
+        destinations: [
+          NavigationDestination(
+            icon: const Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_filled, color: _effectiveAccent),
             label: 'Home',
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.search),
+          NavigationDestination(
+            icon: const Icon(Icons.search_rounded),
+            selectedIcon: Icon(Icons.search_rounded, color: _effectiveAccent),
             label: 'Search',
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.library_music),
-            label: 'Your Library',
+          NavigationDestination(
+            icon: const Icon(Icons.library_music_outlined),
+            selectedIcon: Icon(Icons.library_music, color: _effectiveAccent),
+            label: 'Library',
           ),
         ],
       ),
