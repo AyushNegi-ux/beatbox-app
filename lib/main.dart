@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'screens/now_playing_screen.dart';
 import 'services/jiosaavn_service.dart';
+import 'services/radio_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -151,6 +152,8 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
   List<SongItem> _likedSongs = [];
   List<SongItem> _downloadedSongs = [];
   List<UserPlaylist> _playlists = [];
+  List<RadioStation> _radioStations = [];
+  List<String> _searchHistory = [];
   final Set<String> _downloadingIds = {};
 
   List<SongItem> _queue = [];
@@ -244,10 +247,12 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
         JioSaavnService.searchSongs('Trending Hindi Top Hits'),
         JioSaavnService.searchSongs('Romantic Bollywood Hits'),
       ]);
+      final stations = await RadioService.fetchStations(tag: 'hindi');
       if (mounted) {
         setState(() {
           _trendingSongs = results[0];
           _romanticSongs = results[1];
+          _radioStations = stations;
           if (_searchResults.isEmpty) _searchResults = results[0];
           _isLoadingHome = false;
         });
@@ -347,6 +352,7 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
     final savedLayout = prefs.getString('beatbox_player_layout') ?? 'expressive';
     final savedPlays = prefs.getInt('beatbox_total_plays') ?? 0;
     final savedSec = prefs.getInt('beatbox_total_sec') ?? 0;
+    final savedHistory = prefs.getStringList('beatbox_search_history') ?? [];
 
     final validDownloads = <SongItem>[];
     for (final raw in downloadedRaw) {
@@ -366,6 +372,7 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
         _playerLayoutStyle = savedLayout;
         _totalPlays = savedPlays;
         _totalSecondsListened = savedSec;
+        _searchHistory = savedHistory;
         _likedSongs = likedRaw
             .map((s) => SongItem.fromJson(jsonDecode(s) as Map<String, dynamic>))
             .toList();
@@ -509,7 +516,13 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
     setState(() {
       _isSearching = true;
       _errorMsg = null;
+      _searchHistory.removeWhere((h) => h.toLowerCase() == clean.toLowerCase());
+      _searchHistory.insert(0, clean);
+      if (_searchHistory.length > 10) {
+        _searchHistory = _searchHistory.sublist(0, 10);
+      }
     });
+    _saveList('beatbox_search_history', _searchHistory);
 
     try {
       final results = await JioSaavnService.searchSongs(clean);
@@ -1660,7 +1673,110 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
           _buildHorizontalCarousel('Recently Played', _recentlyPlayed),
           _buildHorizontalCarousel('Trending Now', _trendingSongs),
           _buildHorizontalCarousel('Romantic Hits', _romanticSongs),
+          _buildRadioCarousel(),
         ],
+      ],
+    );
+  }
+
+  Widget _buildRadioCarousel() {
+    if (_radioStations.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 18, 16, 10),
+          child: Row(
+            children: [
+              Icon(Icons.radio_rounded, size: 20, color: Color(0xFF1DB954)),
+              SizedBox(width: 8),
+              Text(
+                'Live Radio Stations',
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: 156,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: _radioStations.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (_, i) {
+              final st = _radioStations[i];
+              return GestureDetector(
+                onTap: () {
+                  final radioAsSong = SongItem(
+                    id: 'radio_${st.id}',
+                    title: st.name,
+                    artist: st.country.isNotEmpty ? st.country : 'Live FM',
+                    album: 'Live Radio',
+                    thumbnail: st.favicon,
+                    streamUrl: st.streamUrl,
+                    durationSeconds: 0,
+                  );
+                  _playSongFromList(radioAsSong, [radioAsSong]);
+                },
+                child: Container(
+                  width: 132,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF202020),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: Colors.white10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: st.favicon.isNotEmpty
+                            ? Image.network(
+                                st.favicon,
+                                width: 64,
+                                height: 64,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => Container(
+                                  width: 64,
+                                  height: 64,
+                                  color: const Color(0xFF2A2A2A),
+                                  child: Icon(Icons.radio, color: _effectiveAccent),
+                                ),
+                              )
+                            : Container(
+                                width: 64,
+                                height: 64,
+                                color: const Color(0xFF2A2A2A),
+                                child: Icon(Icons.radio, color: _effectiveAccent),
+                              ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        st.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
+                        ),
+                      ),
+                      Text(
+                        'LIVE',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: _effectiveAccent,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
       ],
     );
   }
@@ -1755,6 +1871,44 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
             },
           ),
         ),
+        if (_searchHistory.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Row(
+              children: [
+                const Text(
+                  'Recent:',
+                  style: TextStyle(fontSize: 11, color: Colors.white54),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: _searchHistory.map((h) {
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: InputChip(
+                            label: Text(h, style: const TextStyle(fontSize: 11)),
+                            backgroundColor: const Color(0xFF1E1E1E),
+                            side: BorderSide.none,
+                            onPressed: () {
+                              _searchController.text = h;
+                              _performSearch(h);
+                            },
+                            onDeleted: () {
+                              setState(() => _searchHistory.remove(h));
+                              _saveList('beatbox_search_history', _searchHistory);
+                            },
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         if (_errorMsg != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -1817,9 +1971,66 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
     );
   }
 
+  void _showRecapDialog() {
+    final mins = (_totalSecondsListened / 60).floor();
+    final topArtist = _recentlyPlayed.isNotEmpty
+        ? _recentlyPlayed.first.artist
+        : 'None yet';
+    final topSong =
+        _recentlyPlayed.isNotEmpty ? _recentlyPlayed.first.title : 'None yet';
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1C1C1C),
+        title: Row(
+          children: [
+            Icon(Icons.auto_awesome, color: _effectiveAccent),
+            const SizedBox(width: 8),
+            const Text('BeatBox Listening Recap'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Total Songs Played: $_totalPlays'),
+            const SizedBox(height: 6),
+            Text('Listening Time: $mins minutes'),
+            const SizedBox(height: 6),
+            Text('Liked Songs: ${_likedSongs.length}'),
+            const SizedBox(height: 6),
+            Text('Offline Saved: ${_downloadedSongs.length}'),
+            const Divider(height: 20, color: Colors.white12),
+            Text(
+              'Latest Vibe: $topSong',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: _effectiveAccent, fontWeight: FontWeight.bold),
+            ),
+            Text(
+              'Artist: $topArtist',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildStatsCard() {
     final mins = (_totalSecondsListened / 60).floor();
-    return Container(
+    return GestureDetector(
+      onTap: _showRecapDialog,
+      child: Container(
       margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
@@ -1879,6 +2090,7 @@ class _BeatBoxHomeState extends State<BeatBoxHome> {
             ],
           ),
         ],
+      ),
       ),
     );
   }
