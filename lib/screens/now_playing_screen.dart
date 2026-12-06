@@ -36,6 +36,7 @@ class NowPlayingScreen extends StatefulWidget {
   final VoidCallback onOpenQueue;
   final VoidCallback onOpenSleepTimer;
   final VoidCallback onAddToPlaylist;
+  final VoidCallback onShowMediaInfo;
   final ValueChanged<Color>? onAlbumColorExtracted;
 
   const NowPlayingScreen({
@@ -70,6 +71,7 @@ class NowPlayingScreen extends StatefulWidget {
     required this.onOpenQueue,
     required this.onOpenSleepTimer,
     required this.onAddToPlaylist,
+    required this.onShowMediaInfo,
     this.onAlbumColorExtracted,
   });
 
@@ -84,6 +86,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   LyricsResult? _lyrics;
   String? _loadedSongId;
   int _lastScrolledLine = -1;
+  int _lyricsOffsetMs = 0; // ArchiveTune LyricsSyncOffset
+  bool _centerLyrics = true;
+  double _lyricsScale = 1.0;
   final ScrollController _lyricsScrollController = ScrollController();
 
   @override
@@ -158,9 +163,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   int _activeLyricIndex() {
     final lines = _lyrics?.syncedLines ?? [];
     if (lines.isEmpty) return -1;
+    final adjustedPos = widget.position + Duration(milliseconds: _lyricsOffsetMs);
     int active = -1;
     for (int i = 0; i < lines.length; i++) {
-      if (widget.position >= lines[i].time) {
+      if (adjustedPos >= lines[i].time) {
         active = i;
       } else {
         break;
@@ -316,20 +322,74 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                   color: Colors.white54,
                 ),
               ),
-              if (_lyrics?.hasAny == true)
-                InkWell(
-                  onTap: _copyLyrics,
-                  child: const Row(
-                    children: [
-                      Icon(Icons.copy, size: 14, color: Colors.white60),
-                      SizedBox(width: 4),
-                      Text(
-                        'Copy',
-                        style: TextStyle(fontSize: 11, color: Colors.white60),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_lyrics?.hasSynced == true) ...[
+                    InkWell(
+                      onTap: () => setState(() => _lyricsOffsetMs -= 500),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 4),
+                        child: Text(
+                          '-0.5s',
+                          style: TextStyle(fontSize: 11, color: Colors.white70),
+                        ),
                       ),
-                    ],
+                    ),
+                    Text(
+                      '${(_lyricsOffsetMs / 1000).toStringAsFixed(1)}s',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: primary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    InkWell(
+                      onTap: () => setState(() => _lyricsOffsetMs += 500),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 4),
+                        child: Text(
+                          '+0.5s',
+                          style: TextStyle(fontSize: 11, color: Colors.white70),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  InkWell(
+                    onTap: () => setState(() => _centerLyrics = !_centerLyrics),
+                    child: Icon(
+                      _centerLyrics
+                          ? Icons.format_align_center
+                          : Icons.format_align_left,
+                      size: 15,
+                      color: Colors.white60,
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  InkWell(
+                    onTap: () => setState(() {
+                      _lyricsScale = _lyricsScale >= 1.2 ? 0.9 : _lyricsScale + 0.15;
+                    }),
+                    child: const Icon(
+                      Icons.text_fields_rounded,
+                      size: 15,
+                      color: Colors.white60,
+                    ),
+                  ),
+                  if (_lyrics?.hasAny == true) ...[
+                    const SizedBox(width: 8),
+                    InkWell(
+                      onTap: _copyLyrics,
+                      child: const Icon(
+                        Icons.copy,
+                        size: 14,
+                        color: Colors.white60,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ],
           ),
           const SizedBox(height: 8),
@@ -357,8 +417,12 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                                       const EdgeInsets.symmetric(vertical: 7),
                                   child: AnimatedDefaultTextStyle(
                                     duration: const Duration(milliseconds: 220),
+                                    textAlign: _centerLyrics
+                                        ? TextAlign.center
+                                        : TextAlign.left,
                                     style: TextStyle(
-                                      fontSize: isCurrent ? 20 : 15,
+                                      fontSize:
+                                          (isCurrent ? 20 : 15) * _lyricsScale,
                                       fontWeight: isCurrent
                                           ? FontWeight.w900
                                           : FontWeight.w500,
@@ -592,6 +656,15 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                             ),
                             onPressed: widget.onDownload,
                           ),
+                        IconButton(
+                          icon: const Icon(
+                            Icons.info_outline_rounded,
+                            color: Colors.white70,
+                            size: 24,
+                          ),
+                          tooltip: 'Media Info',
+                          onPressed: widget.onShowMediaInfo,
+                        ),
                         IconButton(
                           icon: const Icon(
                             Icons.playlist_add_rounded,
