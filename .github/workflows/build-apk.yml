@@ -35,42 +35,11 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
-      - name: Configure Google Maven Central mirror (avoids 429 rate limits)
-        run: |
-          mkdir -p ~/.gradle/init.d
-          cat <<'EOF' > ~/.gradle/init.d/mirror.gradle
-          beforeSettings { settings ->
-              settings.pluginManagement.repositories {
-                  maven { url "https://maven-central.storage-download.googleapis.com/maven2" }
-              }
-          }
-          allprojects {
-              buildscript {
-                  repositories {
-                      maven { url "https://maven-central.storage-download.googleapis.com/maven2" }
-                  }
-              }
-              repositories {
-                  maven { url "https://maven-central.storage-download.googleapis.com/maven2" }
-              }
-          }
-          EOF
-
       - name: Generate Android project, background audio manifest & BeatBox icon
         run: |
           flutter create . --project-name beatbox --org com.beatbox.music --platforms=android
           python3 -c "
           import os, struct, zlib
-
-          # Add Google Maven Central mirror directly into generated Gradle files too
-          for gfile in ['android/settings.gradle.kts', 'android/build.gradle.kts']:
-              if os.path.exists(gfile):
-                  gtxt = open(gfile).read()
-                  gtxt = gtxt.replace(
-                      'mavenCentral()',
-                      'maven(url = \"https://maven-central.storage-download.googleapis.com/maven2\")\n        mavenCentral()'
-                  )
-                  open(gfile, 'w').write(gtxt)
 
           # Configure AndroidManifest.xml for just_audio_background + BeatBox label
           manifest = '''<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"
@@ -172,8 +141,8 @@ jobs:
             if flutter build apk --release; then
               exit 0
             fi
-            echo "Attempt $i failed, retrying in 10s..."
-            sleep 10
+            echo "Attempt $i failed, retrying in 20s..."
+            sleep 20
           done
           exit 1
 
