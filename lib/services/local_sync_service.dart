@@ -25,8 +25,6 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:cryptography/cryptography.dart'
-    show SecretBoxAuthenticationError;
 import 'package:beatbox/main.dart';
 import 'package:beatbox/services/library_merge_service.dart';
 import 'package:beatbox/services/local_sync/sync_data.dart';
@@ -34,6 +32,8 @@ import 'package:beatbox/services/local_sync/sync_pairing.dart';
 import 'package:beatbox/services/local_sync/sync_security.dart';
 import 'package:beatbox/services/settings_manager.dart';
 import 'package:beatbox/utilities/platform_utils.dart';
+import 'package:cryptography/cryptography.dart'
+    show SecretBoxAuthenticationError;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_multicast_lock/flutter_multicast_lock.dart';
 import 'package:hive_ce/hive_ce.dart';

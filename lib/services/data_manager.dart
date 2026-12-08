@@ -23,6 +23,8 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:beatbox/extensions/l10n.dart';
+import 'package:beatbox/main.dart' show logger;
 import 'package:file_picker/file_picker.dart';
 import 'package:hive_ce/hive_ce.dart';
 // Hive 2.x exposes neither a strict backup parser nor a public registry factory.
@@ -30,8 +32,6 @@ import 'package:hive_ce/hive_ce.dart';
 // ignore: implementation_imports
 import 'package:hive_ce/src/binary/binary_reader_impl.dart';
 // ignore: implementation_imports
-import 'package:beatbox/extensions/l10n.dart';
-import 'package:beatbox/main.dart' show logger;
 import 'package:hive_ce/src/hive_impl.dart';
 import 'package:material_ui/material_ui.dart';
 

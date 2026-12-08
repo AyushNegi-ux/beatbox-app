@@ -21,7 +21,7 @@ String _normalizeSongTitle(String title) {
         ),
         '',
       )
-      .replaceAll(RegExp(r'[^a-z0-9 ]'), '')
+      .replaceAll(RegExp('[^a-z0-9 ]'), '')
       .trim();
 }
 

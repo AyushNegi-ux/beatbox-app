@@ -23,14 +23,14 @@ import 'package:beatbox/constants/app_constants.dart';
 import 'package:beatbox/extensions/l10n.dart';
 import 'package:beatbox/main.dart';
 import 'package:beatbox/services/settings_manager.dart';
+import 'package:beatbox/utilities/flutter_bottom_sheet.dart'
+    show closeCurrentBottomSheet;
+import 'package:beatbox/widgets/mini_player.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:beatbox/utilities/flutter_bottom_sheet.dart'
-    show closeCurrentBottomSheet;
-import 'package:beatbox/widgets/mini_player.dart';
 
 class BottomNavigationPage extends StatefulWidget {
   const BottomNavigationPage({required this.child, super.key});

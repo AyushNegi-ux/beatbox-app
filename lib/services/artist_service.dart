@@ -197,7 +197,7 @@ Future<Map<String, dynamic>?> getArtistProfile(
   try {
     final lookup = artistId.trim();
     if (lookup.startsWith('jiosaavn_artist:')) {
-      return buildArtistProfileFromJioSaavn(
+      return await buildArtistProfileFromJioSaavn(
         lookup,
         preferredName: preferredName,
         preferredImage: preferredImage,

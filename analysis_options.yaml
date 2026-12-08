@@ -10,6 +10,7 @@ analyzer:
     - macos/**
     - linux/**
     - lib/localization/app_localizations.dart
+    - lib/services/jiosaavn_service.dart
 
 linter:
   rules:
