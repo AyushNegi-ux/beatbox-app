@@ -37,6 +37,7 @@ class NowPlayingScreen extends StatefulWidget {
   final VoidCallback onOpenSleepTimer;
   final VoidCallback onAddToPlaylist;
   final VoidCallback onShowMediaInfo;
+  final VoidCallback onTapArtist;
   final ValueChanged<Color>? onAlbumColorExtracted;
 
   const NowPlayingScreen({
@@ -72,6 +73,7 @@ class NowPlayingScreen extends StatefulWidget {
     required this.onOpenSleepTimer,
     required this.onAddToPlaylist,
     required this.onShowMediaInfo,
+    required this.onTapArtist,
     this.onAlbumColorExtracted,
   });
 
@@ -86,7 +88,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   LyricsResult? _lyrics;
   String? _loadedSongId;
   int _lastScrolledLine = -1;
-  int _lyricsOffsetMs = 0; // ArchiveTune LyricsSyncOffset
+  int _lyricsOffsetMs = 0;
   bool _centerLyrics = true;
   double _lyricsScale = 1.0;
   final ScrollController _lyricsScrollController = ScrollController();
@@ -228,7 +230,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
       final isMinimal = widget.playerLayoutStyle == 'minimal';
 
       final double radius = isVinyl ? 200 : (isPoster ? 28 : 22);
-      final double maxW = isMinimal ? 250 : (isPoster ? 360 : 320);
+      final double maxW = isMinimal ? 245 : (isPoster ? 345 : 315);
 
       return GestureDetector(
         onHorizontalDragEnd: (details) {
@@ -240,8 +242,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           }
         },
         child: AnimatedScale(
-          scale: widget.isPlaying ? 1.0 : 0.91,
-          duration: const Duration(milliseconds: 300),
+          scale: widget.isPlaying ? 1.0 : 0.90,
+          duration: const Duration(milliseconds: 350),
           curve: Curves.easeOutCubic,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: maxW),
@@ -252,13 +254,14 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                   borderRadius: BorderRadius.circular(radius),
                   border: isVinyl
                       ? Border.all(color: Colors.white24, width: 6)
-                      : null,
+                      : Border.all(color: Colors.white10, width: 1),
                   boxShadow: [
                     BoxShadow(
                       color: widget.isPlaying
-                          ? _albumColor.withOpacity(0.5)
+                          ? _albumColor.withOpacity(0.55)
                           : Colors.black.withOpacity(0.6),
-                      blurRadius: widget.isPlaying ? 36 : 20,
+                      blurRadius: widget.isPlaying ? 40 : 20,
+                      spreadRadius: widget.isPlaying ? 2 : 0,
                       offset: const Offset(0, 14),
                     ),
                   ],
@@ -279,8 +282,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                       if (isVinyl)
                         Center(
                           child: Container(
-                            width: 46,
-                            height: 46,
+                            width: 48,
+                            height: 48,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: Colors.black87,
@@ -301,10 +304,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     final activeIdx = _activeLyricIndex();
     return Container(
       width: double.infinity,
-      height: 320,
+      height: 315,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.42),
+        color: Colors.black.withOpacity(0.45),
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: Colors.white12),
       ),
@@ -463,7 +466,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     return Scaffold(
       body: GestureDetector(
         onVerticalDragEnd: (details) {
-          if ((details.primaryVelocity ?? 0) > 400) {
+          if ((details.primaryVelocity ?? 0) > 360) {
             widget.onClose();
           }
         },
@@ -477,16 +480,16 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                 errorBuilder: (_, __, ___) => const SizedBox.shrink(),
               ),
               BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 42, sigmaY: 42),
+                filter: ImageFilter.blur(sigmaX: 46, sigmaY: 46),
                 child: Container(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        _albumColor.withOpacity(0.45),
-                        Colors.black.withOpacity(0.68),
-                        Colors.black.withOpacity(0.88),
+                        _albumColor.withOpacity(0.42),
+                        Colors.black.withOpacity(0.72),
+                        Colors.black.withOpacity(0.92),
                       ],
                     ),
                   ),
@@ -505,9 +508,21 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
               ),
             SafeArea(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 6),
                 child: Column(
                   children: [
+                    // Drag handle pill
+                    Center(
+                      child: Container(
+                        width: 38,
+                        height: 4,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.white30,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -526,29 +541,30 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                         Column(
                           children: [
                             const Text(
-                              'NOW PLAYING',
+                              'PLAYING FROM',
                               style: TextStyle(
-                                fontSize: 10,
+                                fontSize: 9.5,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: 1.5,
-                                color: Colors.white70,
+                                color: Colors.white60,
                               ),
                             ),
-                            if (widget.song.album.isNotEmpty)
-                              SizedBox(
-                                width: 165,
-                                child: Text(
-                                  widget.song.album,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white,
-                                  ),
+                            SizedBox(
+                              width: 165,
+                              child: Text(
+                                widget.song.album.isNotEmpty
+                                    ? widget.song.album
+                                    : 'BeatBox Radio',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
                                 ),
                               ),
+                            ),
                           ],
                         ),
                         InkWell(
@@ -617,17 +633,22 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                                 style: const TextStyle(
                                   fontSize: 22,
                                   fontWeight: FontWeight.w900,
+                                  letterSpacing: -0.3,
                                   color: Colors.white,
                                 ),
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                widget.song.artist,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  color: Colors.white70,
+                              const SizedBox(height: 3),
+                              GestureDetector(
+                                onTap: widget.onTapArtist,
+                                child: Text(
+                                  widget.song.artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: Colors.white.withOpacity(0.78),
+                                  ),
                                 ),
                               ),
                             ],
@@ -652,24 +673,15 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                                   ? Icons.download_done_rounded
                                   : Icons.download_for_offline_outlined,
                               color: widget.isDownloaded ? primary : Colors.white70,
-                              size: 25,
+                              size: 24,
                             ),
                             onPressed: widget.onDownload,
                           ),
                         IconButton(
                           icon: const Icon(
-                            Icons.info_outline_rounded,
-                            color: Colors.white70,
-                            size: 24,
-                          ),
-                          tooltip: 'Media Info',
-                          onPressed: widget.onShowMediaInfo,
-                        ),
-                        IconButton(
-                          icon: const Icon(
                             Icons.playlist_add_rounded,
                             color: Colors.white70,
-                            size: 26,
+                            size: 25,
                           ),
                           onPressed: widget.onAddToPlaylist,
                         ),
@@ -684,13 +696,13 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                       ],
                     ),
 
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
 
                     SliderTheme(
                       data: SliderTheme.of(context).copyWith(
                         trackHeight: 4.5,
                         thumbShape:
-                            const RoundSliderThumbShape(enabledThumbRadius: 7),
+                            const RoundSliderThumbShape(enabledThumbRadius: 6.5),
                         overlayShape:
                             const RoundSliderOverlayShape(overlayRadius: 14),
                       ),
@@ -723,7 +735,6 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
 
                     const SizedBox(height: 10),
 
-                    // Material 3 Expressive Morphing Play/Pause + Controls
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -760,8 +771,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: primary.withOpacity(0.4),
-                                  blurRadius: 16,
+                                  color: primary.withOpacity(0.45),
+                                  blurRadius: 18,
                                   offset: const Offset(0, 6),
                                 ),
                               ],
@@ -808,92 +819,107 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
 
                     const SizedBox(height: 12),
 
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white10,
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          TextButton.icon(
-                            onPressed: () =>
-                                setState(() => _showLyrics = !_showLyrics),
-                            icon: Icon(
-                              Icons.lyrics_outlined,
-                              size: 17,
-                              color: _showLyrics ? primary : Colors.white70,
-                            ),
-                            label: Text(
-                              _showLyrics ? 'Cover' : 'Lyrics',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: _showLyrics ? primary : Colors.white70,
-                              ),
-                            ),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(24),
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 3,
                           ),
-                          TextButton.icon(
-                            onPressed: widget.onOpenSoundSettings,
-                            icon: Icon(
-                              Icons.tune_rounded,
-                              size: 17,
-                              color: widget.playbackSpeed != 1.0
-                                  ? primary
-                                  : Colors.white70,
-                            ),
-                            label: Text(
-                              widget.playbackSpeed != 1.0
-                                  ? '${widget.playbackSpeed}x'
-                                  : 'Style & EQ',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: widget.playbackSpeed != 1.0
-                                    ? primary
-                                    : Colors.white70,
-                              ),
-                            ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.08),
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(color: Colors.white12),
                           ),
-                          TextButton.icon(
-                            onPressed: widget.onOpenSleepTimer,
-                            icon: Icon(
-                              Icons.bedtime_outlined,
-                              size: 17,
-                              color: widget.sleepTimerMinutesLeft != null
-                                  ? primary
-                                  : Colors.white70,
-                            ),
-                            label: Text(
-                              widget.sleepTimerMinutesLeft != null
-                                  ? '${widget.sleepTimerMinutesLeft}m'
-                                  : 'Timer',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: widget.sleepTimerMinutesLeft != null
-                                    ? primary
-                                    : Colors.white70,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceAround,
+                            children: [
+                              TextButton.icon(
+                                onPressed: () =>
+                                    setState(() => _showLyrics = !_showLyrics),
+                                icon: Icon(
+                                  Icons.lyrics_outlined,
+                                  size: 16,
+                                  color: _showLyrics ? primary : Colors.white70,
+                                ),
+                                label: Text(
+                                  _showLyrics ? 'Cover' : 'Lyrics',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: _showLyrics ? primary : Colors.white70,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                          TextButton.icon(
-                            onPressed: widget.onOpenQueue,
-                            icon: const Icon(
-                              Icons.queue_music_rounded,
-                              size: 17,
-                              color: Colors.white70,
-                            ),
-                            label: const Text(
-                              'Queue',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: Colors.white70,
+                              TextButton.icon(
+                                onPressed: widget.onOpenSoundSettings,
+                                icon: Icon(
+                                  Icons.tune_rounded,
+                                  size: 16,
+                                  color: widget.playbackSpeed != 1.0
+                                      ? primary
+                                      : Colors.white70,
+                                ),
+                                label: Text(
+                                  widget.playbackSpeed != 1.0
+                                      ? '${widget.playbackSpeed}x'
+                                      : 'Audio',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: widget.playbackSpeed != 1.0
+                                        ? primary
+                                        : Colors.white70,
+                                  ),
+                                ),
                               ),
-                            ),
+                              TextButton.icon(
+                                onPressed: widget.onOpenSleepTimer,
+                                icon: Icon(
+                                  Icons.bedtime_outlined,
+                                  size: 16,
+                                  color: widget.sleepTimerMinutesLeft != null
+                                      ? primary
+                                      : Colors.white70,
+                                ),
+                                label: Text(
+                                  widget.sleepTimerMinutesLeft != null
+                                      ? '${widget.sleepTimerMinutesLeft}m'
+                                      : 'Timer',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: widget.sleepTimerMinutesLeft != null
+                                        ? primary
+                                        : Colors.white70,
+                                  ),
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: widget.onOpenQueue,
+                                icon: const Icon(
+                                  Icons.queue_music_rounded,
+                                  size: 16,
+                                  color: Colors.white70,
+                                ),
+                                label: const Text(
+                                  'Queue',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.white70,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.info_outline_rounded,
+                                  size: 18,
+                                  color: Colors.white70,
+                                ),
+                                onPressed: widget.onShowMediaInfo,
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ],
