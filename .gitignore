@@ -1,7 +1,47 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.buildlog/
+.history
+.svn/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# Flutter/Dart/Pub related
+**/doc/api/
 .dart_tool/
-.packages
-build/
-android/
-ios/
 .flutter-plugins
 .flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+/build/
+
+# Web related
+lib/generated_plugin_registrant.dart
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android related
+android/app/.cxx/
+android/local.properties
+android/key.properties
+android/app/key.jks
+
+# Generated localization dart files
+lib/localization/app_*.dart
+
+# Generated untranslated messages file
+lib/localization/untranslated.json

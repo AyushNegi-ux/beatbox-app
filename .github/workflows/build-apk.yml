@@ -31,114 +31,20 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('pubspec.yaml') }}
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', 'pubspec.yaml') }}
           restore-keys: |
-            gradle-${{ runner.os }}-
-
-      - name: Generate Android project, background audio manifest & BeatBox icon
-        run: |
-          flutter create . --project-name beatbox --org com.beatbox.music --platforms=android
-          python3 -c "
-          import os, struct, zlib
-
-          # Configure AndroidManifest.xml for just_audio_background + BeatBox label
-          manifest = '''<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"
-              xmlns:tools=\"http://schemas.android.com/tools\">
-              <uses-permission android:name=\"android.permission.INTERNET\"/>
-              <uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>
-              <uses-permission android:name=\"android.permission.WAKE_LOCK\"/>
-              <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/>
-              <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK\"/>
-              <uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>
-
-              <application
-                  android:label=\"BeatBox\"
-                  android:name=\"\${applicationName}\"
-                  android:icon=\"@mipmap/ic_launcher\">
-                  <activity
-                      android:name=\"com.ryanheise.audioservice.AudioServiceActivity\"
-                      android:exported=\"true\"
-                      android:launchMode=\"singleTop\"
-                      android:taskAffinity=\"\"
-                      android:theme=\"@style/LaunchTheme\"
-                      android:configChanges=\"orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode\"
-                      android:hardwareAccelerated=\"true\"
-                      android:windowSoftInputMode=\"adjustResize\">
-                      <meta-data
-                          android:name=\"io.flutter.embedding.android.NormalTheme\"
-                          android:resource=\"@style/NormalTheme\"/>
-                      <intent-filter>
-                          <action android:name=\"android.intent.action.MAIN\"/>
-                          <category android:name=\"android.intent.category.LAUNCHER\"/>
-                      </intent-filter>
-                  </activity>
-
-                  <service
-                      android:name=\"com.ryanheise.audioservice.AudioService\"
-                      android:foregroundServiceType=\"mediaPlayback\"
-                      android:exported=\"true\"
-                      tools:ignore=\"Instantiable\">
-                      <intent-filter>
-                          <action android:name=\"android.media.browse.MediaBrowserService\"/>
-                      </intent-filter>
-                  </service>
-
-                  <receiver
-                      android:name=\"com.ryanheise.audioservice.MediaButtonReceiver\"
-                      android:exported=\"true\"
-                      tools:ignore=\"Instantiable\">
-                      <intent-filter>
-                          <action android:name=\"android.intent.action.MEDIA_BUTTON\"/>
-                      </intent-filter>
-                  </receiver>
-
-                  <meta-data
-                      android:name=\"flutterEmbedding\"
-                      android:value=\"2\"/>
-              </application>
-          </manifest>
-          '''
-          open('android/app/src/main/AndroidManifest.xml', 'w').write(manifest)
-
-          # Generate BeatBox PNG launcher icon
-          def make_png(size):
-              raw = bytearray()
-              cx = cy = size / 2.0
-              r_inner = size * 0.40
-              for y in range(size):
-                  raw.append(0)
-                  for x in range(size):
-                      dx, dy = x - cx, y - cy
-                      dist = (dx*dx + dy*dy) ** 0.5
-                      nx, ny = dx / size, dy / size
-                      in_bar = (
-                          (-0.18 <= nx <= -0.10 and abs(ny) <= 0.14) or
-                          (-0.04 <= nx <= 0.04 and abs(ny) <= 0.24) or
-                          (0.10 <= nx <= 0.18 and abs(ny) <= 0.17)
-                      )
-                      if dist <= r_inner and not in_bar:
-                          raw.extend((29, 185, 84, 255))
-                      else:
-                          raw.extend((18, 18, 18, 255))
-              def chunk(tag, data):
-                  return struct.pack('!I', len(data)) + tag + data + struct.pack('!I', zlib.crc32(tag + data) & 0xffffffff)
-              ihdr = struct.pack('!IIBBBBB', size, size, 8, 6, 0, 0, 0)
-              return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(bytes(raw), 9)) + chunk(b'IEND', b'')
-
-          sizes = {'mipmap-mdpi': 48, 'mipmap-hdpi': 72, 'mipmap-xhdpi': 96, 'mipmap-xxhdpi': 144, 'mipmap-xxxhdpi': 192}
-          for folder, sz in sizes.items():
-              out = f'android/app/src/main/res/{folder}/ic_launcher.png'
-              if os.path.exists(os.path.dirname(out)):
-                  open(out, 'wb').write(make_png(sz))
-          "
+            ${{ runner.os }}-gradle-
 
       - name: Get Flutter dependencies
         run: flutter pub get
 
+      - name: Analyze Dart code
+        run: flutter analyze --no-fatal-infos .
+
       - name: Build Release APK
         run: |
           for i in 1 2 3; do
-            if flutter build apk --release; then
+            if flutter build apk --release --flavor github; then
               exit 0
             fi
             echo "Attempt $i failed, retrying in 20s..."
@@ -150,4 +56,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: BeatBox-Flutter-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: build/app/outputs/flutter-apk/app-github-release.apk
