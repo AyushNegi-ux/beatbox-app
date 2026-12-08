@@ -85,13 +85,20 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   Color _albumColor = const Color(0xFF1F3B2C);
   bool _showLyrics = false;
   bool _loadingLyrics = false;
-  LyricsResult? _lyrics;
+  List<LyricsResult> _lyricsOptions = [];
+  int _selectedLyricsIndex = 0;
   String? _loadedSongId;
   int _lastScrolledLine = -1;
   int _lyricsOffsetMs = 0;
   bool _centerLyrics = true;
   double _lyricsScale = 1.0;
   final ScrollController _lyricsScrollController = ScrollController();
+
+  LyricsResult? get _lyrics => (_lyricsOptions.isNotEmpty &&
+          _selectedLyricsIndex >= 0 &&
+          _selectedLyricsIndex < _lyricsOptions.length)
+      ? _lyricsOptions[_selectedLyricsIndex]
+      : null;
 
   @override
   void initState() {
@@ -124,11 +131,11 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     }
   }
 
-  Future<void> _loadSongExtras() async {
+  Future<void> _loadSongExtras({String? customLyricsQuery}) async {
     final currentId = widget.song.id;
     _loadedSongId = currentId;
 
-    if (widget.song.thumbnail.isNotEmpty) {
+    if (customLyricsQuery == null && widget.song.thumbnail.isNotEmpty) {
       try {
         final palette = await PaletteGenerator.fromImageProvider(
           NetworkImage(widget.song.thumbnail),
@@ -147,19 +154,59 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     if (mounted) {
       setState(() {
         _loadingLyrics = true;
-        _lyrics = null;
+        _lyricsOptions = [];
+        _selectedLyricsIndex = 0;
       });
     }
-    final result = await LyricsService.fetchLyrics(
+    final results = await LyricsService.fetchAllLyrics(
+      songId: widget.song.id,
       title: widget.song.title,
       artist: widget.song.artist,
+      customQuery: customLyricsQuery,
     );
     if (mounted && _loadedSongId == currentId) {
       setState(() {
-        _lyrics = result;
+        _lyricsOptions = results;
+        _selectedLyricsIndex = 0;
         _loadingLyrics = false;
       });
     }
+  }
+
+  void _showCustomLyricsSearch() {
+    final controller = TextEditingController(text: widget.song.title);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1E1E1E),
+        title: const Text('Search Lyrics Manually'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'Enter song name...'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: widget.accentThemeColor,
+              foregroundColor: Colors.black,
+            ),
+            onPressed: () {
+              final q = controller.text.trim();
+              Navigator.pop(ctx);
+              if (q.isNotEmpty) {
+                _loadSongExtras(customLyricsQuery: q);
+              }
+            },
+            child: const Text('Search'),
+          ),
+        ],
+      ),
+    );
   }
 
   int _activeLyricIndex() {
@@ -316,18 +363,58 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                _lyrics?.hasSynced == true ? 'SYNCED LYRICS' : 'LYRICS',
-                style: const TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1.2,
-                  color: Colors.white54,
+              // Switch between Lyrics Providers / Versions
+              Flexible(
+                child: InkWell(
+                  onTap: _lyricsOptions.length > 1
+                      ? () => setState(() {
+                            _selectedLyricsIndex =
+                                (_selectedLyricsIndex + 1) % _lyricsOptions.length;
+                            _lastScrolledLine = -1;
+                          })
+                      : _showCustomLyricsSearch,
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: primary.withOpacity(0.18),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: primary.withOpacity(0.5)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.swap_horiz_rounded, size: 13, color: primary),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            _lyricsOptions.isEmpty
+                                ? 'NO LYRICS'
+                                : '${_lyrics?.provider ?? 'LYRICS'} (${_selectedLyricsIndex + 1}/${_lyricsOptions.length})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: primary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  InkWell(
+                    onTap: _showCustomLyricsSearch,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 4),
+                      child: Icon(Icons.search, size: 15, color: Colors.white70),
+                    ),
+                  ),
                   if (_lyrics?.hasSynced == true) ...[
                     InkWell(
                       onTap: () => setState(() => _lyricsOffsetMs -= 500),
@@ -400,10 +487,25 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
             child: _loadingLyrics
                 ? Center(child: CircularProgressIndicator(color: primary))
                 : (_lyrics == null || !_lyrics!.hasAny)
-                    ? const Center(
-                        child: Text(
-                          'No lyrics available for this song.',
-                          style: TextStyle(color: Colors.white60, fontSize: 14),
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text(
+                              'No lyrics found for this title.',
+                              style: TextStyle(color: Colors.white60, fontSize: 14),
+                            ),
+                            const SizedBox(height: 10),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: primary,
+                                foregroundColor: Colors.black,
+                              ),
+                              onPressed: _showCustomLyricsSearch,
+                              icon: const Icon(Icons.search, size: 16),
+                              label: const Text('Search Lyrics Manually'),
+                            ),
+                          ],
                         ),
                       )
                     : _lyrics!.hasSynced

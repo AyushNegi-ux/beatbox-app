@@ -9,83 +9,204 @@ class LyricLine {
 }
 
 class LyricsResult {
+  final String provider;
   final List<LyricLine> syncedLines;
   final String? plainLyrics;
 
-  LyricsResult({required this.syncedLines, this.plainLyrics});
+  LyricsResult({
+    required this.provider,
+    required this.syncedLines,
+    this.plainLyrics,
+  });
 
   bool get hasSynced => syncedLines.isNotEmpty;
   bool get hasAny =>
-      syncedLines.isNotEmpty || (plainLyrics != null && plainLyrics!.isNotEmpty);
+      syncedLines.isNotEmpty || (plainLyrics != null && plainLyrics!.trim().isNotEmpty);
 }
 
-/// Fetches free synced & plain lyrics from LRCLIB (lrclib.net) — no API key needed.
+/// Fetches multiple switchable lyrics options across LRCLIB, JioSaavn Lyrics,
+/// and Lyrics.ovh (all free, zero API keys required).
 class LyricsService {
-  static final Map<String, LyricsResult> _cache = {};
+  static final Map<String, List<LyricsResult>> _cache = {};
 
-  static Future<LyricsResult> fetchLyrics({
+  static String _cleanSongTitle(String title) {
+    return title
+        .replaceAll(RegExp(r'\s*\(.*?\)|\s*\[.*?\]'), '')
+        .replaceAll(RegExp(r'\s*-\s*From\s+.*', caseSensitive: false), '')
+        .trim();
+  }
+
+  static Future<List<LyricsResult>> fetchAllLyrics({
+    required String songId,
     required String title,
     required String artist,
+    String? customQuery,
   }) async {
-    // Clean movie/version tags like "(From ...)" for better matching
-    final cleanTitle = title.replaceAll(RegExp(r'\s*\(.*?\)'), '').trim();
+    final cleanTitle = customQuery != null && customQuery.trim().isNotEmpty
+        ? customQuery.trim()
+        : _cleanSongTitle(title);
     final primaryArtist = artist.split(',').first.trim();
-    final cacheKey = '${cleanTitle.toLowerCase()}|${primaryArtist.toLowerCase()}';
+    final cacheKey =
+        '${songId}|${cleanTitle.toLowerCase()}|${primaryArtist.toLowerCase()}';
 
     if (_cache.containsKey(cacheKey)) {
       return _cache[cacheKey]!;
     }
 
+    final results = await Future.wait([
+      _fetchFromLrcLib(cleanTitle, primaryArtist),
+      _fetchFromJioSaavn(songId),
+      _fetchFromLyricsOvh(cleanTitle, primaryArtist),
+    ]);
+
+    final combined = <LyricsResult>[];
+    final seenPayloads = <String>{};
+
+    for (final list in results) {
+      for (final item in list) {
+        if (!item.hasAny) continue;
+        final signature = item.hasSynced
+            ? item.syncedLines.take(3).map((e) => e.text).join('|')
+            : (item.plainLyrics ?? '').substring(
+                0,
+                (item.plainLyrics ?? '').length.clamp(0, 60),
+              );
+        if (seenPayloads.add(signature)) {
+          combined.add(item);
+        }
+      }
+    }
+
+    _cache[cacheKey] = combined;
+    return combined;
+  }
+
+  static Future<List<LyricsResult>> _fetchFromLrcLib(
+    String cleanTitle,
+    String primaryArtist,
+  ) async {
+    final list = <LyricsResult>[];
     try {
-      final uri = Uri.https('lrclib.net', '/api/get', {
+      final getUri = Uri.https('lrclib.net', '/api/get', {
         'track_name': cleanTitle,
         'artist_name': primaryArtist,
       });
+      final getRes = await http
+          .get(getUri, headers: {'User-Agent': 'BeatBox-Flutter/2.0'})
+          .timeout(const Duration(seconds: 7));
 
-      final res = await http.get(uri, headers: {
-        'User-Agent': 'BeatBox-Flutter/2.0',
-      }).timeout(const Duration(seconds: 8));
-
-      if (res.statusCode == 200) {
-        final json = jsonDecode(res.body) as Map<String, dynamic>;
-        final syncedRaw = json['syncedLyrics'] as String?;
-        final plainRaw = json['plainLyrics'] as String?;
-        final parsed = _parseLrc(syncedRaw ?? '');
-        final result = LyricsResult(
-          syncedLines: parsed,
-          plainLyrics: plainRaw,
+      if (getRes.statusCode == 200) {
+        final json = jsonDecode(getRes.body) as Map<String, dynamic>;
+        final synced = _parseLrc(json['syncedLyrics'] as String? ?? '');
+        final plain = json['plainLyrics'] as String?;
+        final item = LyricsResult(
+          provider: synced.isNotEmpty ? 'LRCLIB (Synced)' : 'LRCLIB',
+          syncedLines: synced,
+          plainLyrics: plain,
         );
-        _cache[cacheKey] = result;
-        return result;
+        if (item.hasAny) list.add(item);
       }
 
-      // Fallback: search endpoint if exact match wasn't found
+      // Also fetch alternative matches so user can switch versions
       final searchUri = Uri.https('lrclib.net', '/api/search', {
         'q': '$cleanTitle $primaryArtist',
       });
-      final searchRes = await http.get(searchUri, headers: {
-        'User-Agent': 'BeatBox-Flutter/2.0',
-      }).timeout(const Duration(seconds: 8));
+      final searchRes = await http
+          .get(searchUri, headers: {'User-Agent': 'BeatBox-Flutter/2.0'})
+          .timeout(const Duration(seconds: 7));
 
       if (searchRes.statusCode == 200) {
-        final list = jsonDecode(searchRes.body) as List<dynamic>;
-        if (list.isNotEmpty) {
-          final first = list.first as Map<String, dynamic>;
-          final syncedRaw = first['syncedLyrics'] as String?;
-          final plainRaw = first['plainLyrics'] as String?;
-          final result = LyricsResult(
-            syncedLines: _parseLrc(syncedRaw ?? ''),
-            plainLyrics: plainRaw,
+        final items = jsonDecode(searchRes.body) as List<dynamic>;
+        int altIdx = 1;
+        for (final raw in items.take(4)) {
+          final m = raw as Map<String, dynamic>;
+          final synced = _parseLrc(m['syncedLyrics'] as String? ?? '');
+          final plain = m['plainLyrics'] as String?;
+          final item = LyricsResult(
+            provider: synced.isNotEmpty
+                ? 'LRCLIB Synced #$altIdx'
+                : 'LRCLIB Plain #$altIdx',
+            syncedLines: synced,
+            plainLyrics: plain,
           );
-          _cache[cacheKey] = result;
-          return result;
+          if (item.hasAny) {
+            list.add(item);
+            altIdx++;
+          }
         }
       }
-    } catch (_) {
-      // Ignore network errors for lyrics
-    }
+    } catch (_) {}
+    return list;
+  }
 
-    return LyricsResult(syncedLines: []);
+  static Future<List<LyricsResult>> _fetchFromJioSaavn(String songId) async {
+    if (songId.isEmpty || songId.startsWith('radio_')) return [];
+    try {
+      final uri = Uri.https('www.jiosaavn.com', '/api.php', {
+        '__call': 'lyrics.getLyrics',
+        'ctx': 'web6dot0',
+        'api_version': '4',
+        '_format': 'json',
+        '_marker': '0',
+        'lyrics_id': songId,
+      });
+      final res = await http.get(uri, headers: {
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36',
+      }).timeout(const Duration(seconds: 7));
+
+      if (res.statusCode == 200) {
+        final json = jsonDecode(res.body) as Map<String, dynamic>;
+        final rawLyrics = json['lyrics']?.toString() ?? '';
+        if (rawLyrics.trim().isNotEmpty) {
+          final clean = rawLyrics
+              .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+              .replaceAll('&quot;', '"')
+              .replaceAll('&amp;', '&')
+              .replaceAll('&#039;', "'")
+              .trim();
+          return [
+            LyricsResult(
+              provider: 'JioSaavn Official',
+              syncedLines: [],
+              plainLyrics: clean,
+            ),
+          ];
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<List<LyricsResult>> _fetchFromLyricsOvh(
+    String cleanTitle,
+    String primaryArtist,
+  ) async {
+    if (primaryArtist.isEmpty || cleanTitle.isEmpty) return [];
+    try {
+      final uri = Uri.https(
+        'api.lyrics.ovh',
+        '/v1/${Uri.encodeComponent(primaryArtist)}/${Uri.encodeComponent(cleanTitle)}',
+      );
+      final res = await http
+          .get(uri, headers: {'User-Agent': 'BeatBox-Flutter/2.0'})
+          .timeout(const Duration(seconds: 7));
+
+      if (res.statusCode == 200) {
+        final json = jsonDecode(res.body) as Map<String, dynamic>;
+        final lyrics = json['lyrics']?.toString().trim() ?? '';
+        if (lyrics.isNotEmpty) {
+          return [
+            LyricsResult(
+              provider: 'Lyrics.ovh',
+              syncedLines: [],
+              plainLyrics: lyrics,
+            ),
+          ];
+        }
+      }
+    } catch (_) {}
+    return [];
   }
 
   static List<LyricLine> _parseLrc(String lrc) {
