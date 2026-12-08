@@ -29,7 +29,8 @@ import 'package:beatbox/main.dart' show logger;
 import 'package:beatbox/services/beatbox_music_bridge.dart';
 import 'package:beatbox/services/data_manager.dart';
 import 'package:beatbox/services/io_service.dart';
-import 'package:beatbox/services/lyrics_manager.dart';
+import 'package:beatbox/services/lyrics/lyrics_models.dart';
+import 'package:beatbox/services/lyrics/pixel_lyrics_service.dart';
 import 'package:beatbox/services/playlists_manager.dart';
 import 'package:beatbox/services/proxy_manager.dart';
 import 'package:beatbox/services/settings_manager.dart';
@@ -924,11 +925,22 @@ Future<Map<String, dynamic>> getSongDetails(
   }
 }
 
+final pixelLyricsService = PixelLyricsService();
+final lyricsSelectionRevision = ValueNotifier<int>(0);
+
 String? _currentLyricsKey;
 String? _lyricsMissKey;
 DateTime _lyricsMissAt = DateTime.fromMillisecondsSinceEpoch(0);
 
 Lyrics? _lastLyricsResult;
+
+String _lyricsCacheKey({
+  required String artist,
+  required String title,
+  String? ytid,
+}) => (ytid != null && ytid.trim().isNotEmpty)
+    ? '$ytid|$artist|$title'
+    : '$artist - $title';
 
 /// Plain-text version of [result] as shown for unsynced lyrics.
 String formatPlainLyrics(Lyrics result) {
@@ -945,19 +957,23 @@ Future<Lyrics?> getSongLyricsResult(
   String title, {
   Duration? duration,
   String? album,
+  String? ytid,
+  bool forceRefresh = false,
 }) async {
   if (artist == null) return null;
-  final key = '$artist - $title';
-  if (lastFetchedLyrics == key) return _lastLyricsResult;
-  if (_lyricsMissKey == key &&
+  final key = _lyricsCacheKey(artist: artist, title: title, ytid: ytid);
+  if (!forceRefresh && lastFetchedLyrics == key) return _lastLyricsResult;
+  if (!forceRefresh &&
+      _lyricsMissKey == key &&
       DateTime.now().difference(_lyricsMissAt) < const Duration(minutes: 5)) {
     return null;
   }
 
   lyrics.value = null;
   _currentLyricsKey = key;
-  final result = await LyricsManager().fetchLyricsResult(
+  final result = await pixelLyricsService.resolveBestLyrics(
     TrackInfo(title: title, artist: artist, album: album, duration: duration),
+    ytid: ytid,
   );
 
   // The user already moved on to another song: this answer is not for them.
@@ -969,10 +985,51 @@ Future<Lyrics?> getSongLyricsResult(
     return null;
   }
 
+  _lyricsMissKey = null;
   _lastLyricsResult = result;
   lyrics.value = formatPlainLyrics(result);
   lastFetchedLyrics = key;
   return result;
+}
+
+/// Applies and persists a user-chosen lyrics candidate for the current song.
+Future<void> applySelectedLyricsCandidate(
+  LyricsSearchCandidate candidate, {
+  required String artist,
+  required String title,
+  String? ytid,
+}) async {
+  await pixelLyricsService.saveSelectedLyrics(
+    candidate,
+    ytid: ytid,
+    artist: artist,
+    title: title,
+  );
+  final key = _lyricsCacheKey(artist: artist, title: title, ytid: ytid);
+  _lyricsMissKey = null;
+  _lastLyricsResult = candidate.lyrics;
+  lastFetchedLyrics = key;
+  _currentLyricsKey = key;
+  lyrics.value = formatPlainLyrics(candidate.lyrics);
+  lyricsSelectionRevision.value++;
+}
+
+/// Clears any manual lyrics selection for this song so automatic matching runs.
+Future<void> resetSelectedLyrics({
+  required String artist,
+  required String title,
+  String? ytid,
+}) async {
+  await pixelLyricsService.clearSelectedLyrics(
+    ytid: ytid,
+    artist: artist,
+    title: title,
+  );
+  _lyricsMissKey = null;
+  _lastLyricsResult = null;
+  lastFetchedLyrics = null;
+  lyrics.value = null;
+  lyricsSelectionRevision.value++;
 }
 
 Future<bool> makeSongOffline(dynamic song) async {

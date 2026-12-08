@@ -19,12 +19,15 @@
  *     please visit: https://github.com/AyushNegi-ux/beatbox-app
  */
 
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:beatbox/constants/app_constants.dart';
 import 'package:beatbox/extensions/l10n.dart';
 import 'package:beatbox/main.dart';
 import 'package:beatbox/screens/local_sync_page.dart';
 import 'package:beatbox/screens/search_page.dart';
+import 'package:beatbox/services/audio/crossfade_models.dart';
 import 'package:beatbox/services/common_services.dart';
 import 'package:beatbox/services/data_manager.dart';
 import 'package:beatbox/services/listening_stats_service.dart';
@@ -192,6 +195,7 @@ class SettingsPage extends StatelessWidget {
             );
           },
         ),
+        _buildCrossfadeControls(context),
         ValueListenableBuilder<bool>(
           valueListenable: useProxy,
           builder: (_, value, __) {
@@ -853,6 +857,214 @@ class SettingsPage extends StatelessWidget {
     addOrUpdateData<bool>('settings', 'syncedLyricsEnabled', value);
     syncedLyricsEnabled.value = value;
     showToast(context, context.l10n!.settingChangedMsg);
+  }
+
+  void _toggleCrossfade(BuildContext context, bool value) {
+    unawaited(addOrUpdateData<bool>('settings', 'crossfadeEnabled', value));
+    crossfadeEnabled.value = value;
+    if (!value) {
+      audioHandler.cancelCrossfade();
+    }
+    showToast(context, context.l10n!.settingChangedMsg);
+  }
+
+  void _setCrossfadeDuration(int seconds) {
+    if (seconds <= 0) {
+      crossfadeEnabled.value = false;
+      unawaited(addOrUpdateData<bool>('settings', 'crossfadeEnabled', false));
+      audioHandler.cancelCrossfade();
+      return;
+    }
+
+    final clamped = seconds.clamp(1, 12);
+    crossfadeDurationSeconds.value = clamped;
+    crossfadeEnabled.value = true;
+    unawaited(
+      addOrUpdateData<int>('settings', 'crossfadeDurationSeconds', clamped),
+    );
+    unawaited(addOrUpdateData<bool>('settings', 'crossfadeEnabled', true));
+  }
+
+  String _crossfadeModeLabel(BuildContext context, CrossfadeMode mode) {
+    final l10n = context.l10n!;
+    switch (mode) {
+      case CrossfadeMode.equalPower:
+        return l10n.crossfadeCurveEqualPower;
+      case CrossfadeMode.overlap:
+        return l10n.crossfadeModeOverlap;
+      case CrossfadeMode.fadeInOut:
+        return l10n.crossfadeModeFadeInOut;
+    }
+  }
+
+  String _crossfadeCurveLabel(BuildContext context, CrossfadeCurve curve) {
+    final l10n = context.l10n!;
+    switch (curve) {
+      case CrossfadeCurve.sCurve:
+        return l10n.crossfadeCurveSCurve;
+      case CrossfadeCurve.linear:
+        return l10n.crossfadeCurveLinear;
+      case CrossfadeCurve.log:
+        return l10n.crossfadeCurveLog;
+      case CrossfadeCurve.exp:
+        return l10n.crossfadeCurveExp;
+    }
+  }
+
+  Widget _buildCrossfadeControls(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final l10n = context.l10n!;
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: crossfadeEnabled,
+      builder: (_, enabled, __) {
+        return ValueListenableBuilder<int>(
+          valueListenable: crossfadeDurationSeconds,
+          builder: (_, durationSeconds, __) {
+            final sliderSeconds = enabled ? durationSeconds : 0;
+            final statusText = enabled
+                ? l10n.crossfadeDurationSeconds(durationSeconds)
+                : l10n.crossfadeOff;
+
+            return Column(
+              children: [
+                CustomBar(
+                  l10n.crossfade,
+                  FluentIcons.arrow_sync_circle_24_regular,
+                  description: '${l10n.crossfadeDescription} ($statusText)',
+                  onTap: () => _toggleCrossfade(context, !enabled),
+                  trailing: Switch(
+                    value: enabled,
+                    onChanged: (value) => _toggleCrossfade(context, value),
+                  ),
+                ),
+                Material(
+                  color: colorScheme.surfaceContainerLow,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              l10n.crossfadeDuration,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            Text(
+                              statusText,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: enabled
+                                    ? colorScheme.primary
+                                    : colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Slider(
+                          value: sliderSeconds.toDouble(),
+                          min: 0,
+                          max: 12,
+                          divisions: 12,
+                          label: statusText,
+                          onChanged: (value) =>
+                              _setCrossfadeDuration(value.round()),
+                        ),
+                        if (enabled) ...[
+                          const SizedBox(height: 4),
+                          ValueListenableBuilder<CrossfadeMode>(
+                            valueListenable: crossfadeMode,
+                            builder: (_, mode, __) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: CrossfadeMode.values.map((item) {
+                                      return ChoiceChip(
+                                        selected: mode == item,
+                                        label: Text(
+                                          _crossfadeModeLabel(context, item),
+                                        ),
+                                        onSelected: (_) {
+                                          crossfadeMode.value = item;
+                                          unawaited(
+                                            addOrUpdateData<String>(
+                                              'settings',
+                                              'crossfadeMode',
+                                              item.name,
+                                            ),
+                                          );
+                                        },
+                                      );
+                                    }).toList(),
+                                  ),
+                                  if (mode != CrossfadeMode.equalPower) ...[
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      l10n.crossfadeCurve,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                        color: colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    ValueListenableBuilder<CrossfadeCurve>(
+                                      valueListenable: crossfadeCurve,
+                                      builder: (_, curve, __) {
+                                        return Wrap(
+                                          spacing: 8,
+                                          runSpacing: 6,
+                                          children:
+                                              CrossfadeCurve.values.map((c) {
+                                                return ChoiceChip(
+                                                  selected: curve == c,
+                                                  label: Text(
+                                                    _crossfadeCurveLabel(
+                                                      context,
+                                                      c,
+                                                    ),
+                                                  ),
+                                                  onSelected: (_) {
+                                                    crossfadeCurve.value = c;
+                                                    unawaited(
+                                                      addOrUpdateData<String>(
+                                                        'settings',
+                                                        'crossfadeCurve',
+                                                        c.name,
+                                                      ),
+                                                    );
+                                                  },
+                                                );
+                                              }).toList(),
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ],
+                              );
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
   }
 
   Future<void> _toggleWrapped(BuildContext context, bool value) async {

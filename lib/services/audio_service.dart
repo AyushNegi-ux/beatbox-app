@@ -21,12 +21,14 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:beatbox/constants/clients.dart';
 import 'package:beatbox/main.dart';
 import 'package:beatbox/models/position_data.dart';
+import 'package:beatbox/services/audio/crossfade_models.dart';
 import 'package:beatbox/services/audio_service_android_auto.dart';
 import 'package:beatbox/services/beatbox_music_bridge.dart';
 import 'package:beatbox/services/common_services.dart';
@@ -44,22 +46,10 @@ import 'package:rxdart/rxdart.dart';
 
 class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   BeatBoxAudioHandler() {
-    final androidEqualizer = isAndroidPlatform ? AndroidEqualizer() : null;
-    _androidEqualizer = androidEqualizer;
-    audioPlayer = AudioPlayer(
-      handleInterruptions: isMobilePlatform,
-      handleAudioSessionActivation: isMobilePlatform,
-      audioPipeline: androidEqualizer == null
-          ? null
-          : AudioPipeline(androidAudioEffects: [androidEqualizer]),
-      audioLoadConfiguration: const AudioLoadConfiguration(
-        androidLoadControl: AndroidLoadControl(
-          maxBufferDuration: Duration(seconds: 60),
-          bufferForPlaybackDuration: Duration(milliseconds: 500),
-          bufferForPlaybackAfterRebufferDuration: Duration(seconds: 3),
-        ),
-      ),
-    );
+    _androidEqualizerA = isAndroidPlatform ? AndroidEqualizer() : null;
+    _androidEqualizerB = isAndroidPlatform ? AndroidEqualizer() : null;
+    _playerA = _createPlayer(_androidEqualizerA);
+    _playerB = _createPlayer(_androidEqualizerB);
 
     _androidAutoBrowser = AndroidAutoBrowser(this);
     _setupEventSubscriptions();
@@ -69,24 +59,79 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     _updatePlaybackState();
 
     if (isAndroidPlatform) {
-      audioPlayer.setAndroidAudioAttributes(
-        const AndroidAudioAttributes(
-          contentType: AndroidAudioContentType.music,
-          usage: AndroidAudioUsage.media,
-        ),
+      const attrs = AndroidAudioAttributes(
+        contentType: AndroidAudioContentType.music,
+        usage: AndroidAudioUsage.media,
       );
+      unawaited(_playerA.setAndroidAudioAttributes(attrs));
+      unawaited(_playerB.setAndroidAudioAttributes(attrs));
     }
 
     _initialize();
   }
 
+  AudioPlayer _createPlayer(AndroidEqualizer? equalizer) {
+    return AudioPlayer(
+      // AudioSession interruptions & becomingNoisy are handled centrally across
+      // both players so they never steal focus from each other during crossfade.
+      handleInterruptions: false,
+      handleAudioSessionActivation: false,
+      audioPipeline: equalizer == null
+          ? null
+          : AudioPipeline(androidAudioEffects: [equalizer]),
+      audioLoadConfiguration: const AudioLoadConfiguration(
+        androidLoadControl: AndroidLoadControl(
+          maxBufferDuration: Duration(seconds: 60),
+          bufferForPlaybackDuration: Duration(milliseconds: 500),
+          bufferForPlaybackAfterRebufferDuration: Duration(seconds: 3),
+        ),
+      ),
+    );
+  }
+
   // Player and service collaborators.
-  late final AndroidEqualizer? _androidEqualizer;
-  late final AudioPlayer audioPlayer;
+  late final AndroidEqualizer? _androidEqualizerA;
+  late final AndroidEqualizer? _androidEqualizerB;
+  late final AudioPlayer _playerA;
+  late final AudioPlayer _playerB;
+  bool _isPlayerAActive = true;
+
+  AudioPlayer get audioPlayer => _isPlayerAActive ? _playerA : _playerB;
+  AudioPlayer get _standbyPlayer => _isPlayerAActive ? _playerB : _playerA;
+  AndroidEqualizer? get _androidEqualizer =>
+      _isPlayerAActive ? _androidEqualizerA : _androidEqualizerB;
+
   late final AndroidAutoBrowser _androidAutoBrowser;
-  bool _equalizerInitialized = false;
+  bool _equalizerInitializedA = false;
+  bool _equalizerInitializedB = false;
   Future<bool>? _equalizerInitFuture;
   DateTime _equalizerRetryNotBefore = DateTime.fromMillisecondsSinceEpoch(0);
+
+  // Active player forwarded streams so UI stays seamless across crossfade swaps.
+  final BehaviorSubject<Duration> _activePositionSubject =
+      BehaviorSubject<Duration>.seeded(Duration.zero);
+  final BehaviorSubject<Duration> _activeBufferedSubject =
+      BehaviorSubject<Duration>.seeded(Duration.zero);
+  final BehaviorSubject<Duration?> _activeDurationSubject =
+      BehaviorSubject<Duration?>.seeded(null);
+  final BehaviorSubject<double> _activeVolumeSubject =
+      BehaviorSubject<double>.seeded(1);
+  final List<StreamSubscription<dynamic>> _playerSubscriptions = [];
+  StreamSubscription<AudioInterruptionEvent>? _interruptionSub;
+  StreamSubscription<void>? _becomingNoisySub;
+
+  // Dual-player crossfade & audio-focus state.
+  bool _crossfadeActive = false;
+  bool _crossfadePreparing = false;
+  bool _crossfadePrepared = false;
+  int _crossfadeEpoch = 0;
+  int? _preparedNextQueueIndex;
+  String? _preparedNextYtid;
+  Timer? _crossfadeTimer;
+  DateTime _lastCrossfadeSwapAt = DateTime.fromMillisecondsSinceEpoch(0);
+  double _userVolume = 1;
+  double _duckMultiplier = 1;
+  bool _pausedByInterruption = false;
 
   // Queue contents and active positions.
   final List<Map> _queueList = [];
@@ -136,9 +181,9 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   // Derived player streams.
   late final Stream<PositionData> _positionDataStream =
       Rx.combineLatest3<Duration, Duration, Duration?, PositionData>(
-        audioPlayer.positionStream,
-        audioPlayer.bufferedPositionStream,
-        audioPlayer.durationStream,
+        _activePositionSubject.stream,
+        _activeBufferedSubject.stream,
+        _activeDurationSubject.stream,
         (position, bufferedPosition, duration) =>
             PositionData(position, bufferedPosition, duration ?? Duration.zero),
       ).distinct((prev, curr) {
@@ -150,8 +195,8 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
   Stream<PositionData> get positionDataStream => _positionDataStream;
 
-  Stream<double> get volumeStream => audioPlayer.volumeStream;
-  double get volume => audioPlayer.volume;
+  Stream<double> get volumeStream => _activeVolumeSubject.stream;
+  double get volume => _userVolume;
 
   /// Current snapshot, for listeners that subscribe while paused and would
   /// otherwise see nothing until the next position event.
@@ -234,71 +279,137 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   }
 
   void _setupEventSubscriptions() {
-    audioPlayer.playbackEventStream
-        .throttleTime(const Duration(milliseconds: 100))
-        .listen(
-          (event) {
-            _updatePlaybackState();
+    _attachPlayerSubscriptions(_playerA, isPlayerA: true);
+    _attachPlayerSubscriptions(_playerB, isPlayerA: false);
+  }
+
+  void _attachPlayerSubscriptions(
+    AudioPlayer player, {
+    required bool isPlayerA,
+  }) {
+    _playerSubscriptions
+      ..add(
+        player.positionStream.listen(
+          (position) {
+            if (isPlayerA != _isPlayerAActive) return;
+            _activePositionSubject.add(position);
+            _onActivePositionTick(position);
           },
-          onError: (error, stackTrace) {
-            _logStreamError('Playback event stream error', error, stackTrace);
+          onError: (Object error, StackTrace stackTrace) {
+            _logStreamError('Position stream error', error, stackTrace);
           },
-        );
-
-    audioPlayer.processingStateStream.distinct().listen(
-      _handleProcessingStateChange,
-      onError: (error, stackTrace) {
-        _logStreamError('Processing state stream error', error, stackTrace);
-      },
-    );
-
-    audioPlayer.durationStream.listen(
-      (duration) {
-        if (_currentQueueIndex >= 0 &&
-            _currentQueueIndex < _queueList.length &&
-            duration != null &&
-            _playerSourceMatchesCurrentSong()) {
-          _updateCurrentMediaItemWithDuration(
-            duration,
-            preserveLongerKnown: _currentPlayerSourceIsClipped(),
-          );
-        }
-      },
-      onError: (error, stackTrace) {
-        _logStreamError('Duration stream error', error, stackTrace);
-      },
-    );
-
-    audioPlayer.playerStateStream.distinct().listen(
-      (state) {
-        listeningStatsService.handlePlayerStateForListeningStats(
-          state,
-          currentSong: currentSong,
-        );
-        if (state.processingState == ProcessingState.idle &&
-            !state.playing &&
-            _lastError != null) {
-          Future.microtask(_handlePlaybackError);
-        }
-        _debouncedStateUpdate();
-      },
-      onError: (error, stackTrace) {
-        _logStreamError('Player state stream error', error, stackTrace);
-      },
-    );
-
-    Rx.combineLatest2(
-          audioPlayer.currentIndexStream.distinct(),
-          audioPlayer.sequenceStateStream.distinct(),
-          (index, sequence) => {'index': index, 'sequence': sequence},
-        )
-        .throttleTime(const Duration(milliseconds: 100))
-        .listen(
-          (_) => _debouncedStateUpdate(),
-          onError: (error, stackTrace) {
-            _logStreamError('Current index stream error', error, stackTrace);
+        ),
+      )
+      ..add(
+        player.bufferedPositionStream.listen(
+          (buffered) {
+            if (isPlayerA != _isPlayerAActive) return;
+            _activeBufferedSubject.add(buffered);
           },
-        );
+          onError: (Object error, StackTrace stackTrace) {
+            _logStreamError('Buffered stream error', error, stackTrace);
+          },
+        ),
+      )
+      ..add(
+        player.volumeStream.listen(
+          (vol) {
+            if (isPlayerA != _isPlayerAActive) return;
+            _activeVolumeSubject.add(vol);
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            _logStreamError('Volume stream error', error, stackTrace);
+          },
+        ),
+      )
+      ..add(
+        player.playbackEventStream
+            .throttleTime(const Duration(milliseconds: 100))
+            .listen(
+              (_) {
+                if (isPlayerA != _isPlayerAActive) return;
+                _updatePlaybackState();
+              },
+              onError: (Object error, StackTrace stackTrace) {
+                _logStreamError('Playback event stream error', error, stackTrace);
+              },
+            ),
+      )
+      ..add(
+        player.processingStateStream.distinct().listen(
+          (state) {
+            if (isPlayerA != _isPlayerAActive) return;
+            _handleProcessingStateChange(state);
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            _logStreamError('Processing state stream error', error, stackTrace);
+          },
+        ),
+      )
+      ..add(
+        player.durationStream.listen(
+          (duration) {
+            if (isPlayerA != _isPlayerAActive) return;
+            _activeDurationSubject.add(duration);
+            if (_currentQueueIndex >= 0 &&
+                _currentQueueIndex < _queueList.length &&
+                duration != null &&
+                _playerSourceMatchesCurrentSong()) {
+              _updateCurrentMediaItemWithDuration(
+                duration,
+                preserveLongerKnown: _currentPlayerSourceIsClipped(),
+              );
+            }
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            _logStreamError('Duration stream error', error, stackTrace);
+          },
+        ),
+      )
+      ..add(
+        player.playerStateStream.distinct().listen(
+          (state) {
+            if (isPlayerA != _isPlayerAActive) return;
+            listeningStatsService.handlePlayerStateForListeningStats(
+              state,
+              currentSong: currentSong,
+            );
+            if (state.processingState == ProcessingState.idle &&
+                !state.playing &&
+                _lastError != null) {
+              Future.microtask(_handlePlaybackError);
+            }
+            _debouncedStateUpdate();
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            _logStreamError('Player state stream error', error, stackTrace);
+          },
+        ),
+      )
+      ..add(
+        Rx.combineLatest2(
+              player.currentIndexStream.distinct(),
+              player.sequenceStateStream.distinct(),
+              (index, sequence) => {'index': index, 'sequence': sequence},
+            )
+            .throttleTime(const Duration(milliseconds: 100))
+            .listen(
+              (_) {
+                if (isPlayerA != _isPlayerAActive) return;
+                _debouncedStateUpdate();
+              },
+              onError: (Object error, StackTrace stackTrace) {
+                _logStreamError('Current index stream error', error, stackTrace);
+              },
+            ),
+      );
+  }
+
+  void _syncActiveStreamsSnapshot() {
+    _activePositionSubject.add(audioPlayer.position);
+    _activeBufferedSubject.add(audioPlayer.bufferedPosition);
+    _activeDurationSubject.add(audioPlayer.duration);
+    _activeVolumeSubject.add(audioPlayer.volume);
   }
 
   void _debouncedStateUpdate() {
@@ -508,21 +619,85 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     );
   }
 
+  bool get _isActiveEqualizerInitialized =>
+      _isPlayerAActive ? _equalizerInitializedA : _equalizerInitializedB;
+
+  Future<void> _activateAudioSession() async {
+    if (!isMobilePlatform) return;
+    try {
+      final session = await AudioSession.instance;
+      await session.setActive(true);
+    } catch (e, stackTrace) {
+      logger.log(
+        'Error activating audio session',
+        error: e,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  void _applyEffectiveVolumeToActivePlayer() {
+    if (_crossfadeActive) return;
+    final targetVol = (_userVolume * _duckMultiplier).clamp(0, 1).toDouble();
+    unawaited(audioPlayer.setVolume(targetVol));
+  }
+
   Future<void> _initialize() async {
     try {
       if (isMobilePlatform) {
         final session = await AudioSession.instance;
         await session.configure(const AudioSessionConfiguration.music());
+        await _interruptionSub?.cancel();
+        _interruptionSub = session.interruptionEventStream.listen((event) {
+          if (event.begin) {
+            switch (event.type) {
+              case AudioInterruptionType.duck:
+                _duckMultiplier = 0.25;
+                _applyEffectiveVolumeToActivePlayer();
+                break;
+              case AudioInterruptionType.pause:
+              case AudioInterruptionType.unknown:
+                _pausedByInterruption = audioPlayer.playing;
+                unawaited(pause());
+                break;
+            }
+          } else {
+            switch (event.type) {
+              case AudioInterruptionType.duck:
+                _duckMultiplier = 1;
+                _applyEffectiveVolumeToActivePlayer();
+                break;
+              case AudioInterruptionType.pause:
+                if (_pausedByInterruption) {
+                  _pausedByInterruption = false;
+                  unawaited(play());
+                }
+                break;
+              case AudioInterruptionType.unknown:
+                _pausedByInterruption = false;
+                break;
+            }
+          }
+        });
+        await _becomingNoisySub?.cancel();
+        _becomingNoisySub = session.becomingNoisyEventStream.listen((_) {
+          _pausedByInterruption = false;
+          if (audioPlayer.playing || _crossfadeActive) {
+            unawaited(pause());
+          }
+        });
       }
 
       // Always set loop mode to off - we handle all repeating through _handleSongCompletion
       // This ensures ProcessingState.completed is always fired for song transitions
-      await audioPlayer.setLoopMode(LoopMode.off);
+      await _playerA.setLoopMode(LoopMode.off);
+      await _playerB.setLoopMode(LoopMode.off);
 
-      // Apply stored shuffle mode to audio player
-      await audioPlayer.setShuffleModeEnabled(shuffleNotifier.value);
+      // Apply stored shuffle mode to audio players
+      await _playerA.setShuffleModeEnabled(shuffleNotifier.value);
+      await _playerB.setShuffleModeEnabled(shuffleNotifier.value);
 
-      // Initialize equalizer once at startup
+      // Initialize equalizer once a source is active
       unawaited(_ensureEqualizerConfigured());
     } catch (e, stackTrace) {
       logger.log(
@@ -534,8 +709,9 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   }
 
   Future<bool> _ensureEqualizerConfigured({bool force = false}) async {
-    if (_androidEqualizer == null) return false;
-    if (_equalizerInitialized) return true;
+    final equalizer = _androidEqualizer;
+    if (equalizer == null) return false;
+    if (_isActiveEqualizerInitialized) return true;
 
     final now = DateTime.now();
     if (!force && now.isBefore(_equalizerRetryNotBefore)) {
@@ -551,7 +727,10 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       return inFlight;
     }
 
-    _equalizerInitFuture = _configureEqualizer();
+    _equalizerInitFuture = _configureEqualizerTarget(
+      equalizer,
+      isPlayerA: _isPlayerAActive,
+    );
     try {
       return await _equalizerInitFuture!;
     } finally {
@@ -559,10 +738,10 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     }
   }
 
-  Future<bool> _configureEqualizer() async {
-    final equalizer = _androidEqualizer;
-    if (equalizer == null) return false;
-
+  Future<bool> _configureEqualizerTarget(
+    AndroidEqualizer equalizer, {
+    required bool isPlayerA,
+  }) async {
     try {
       final params = await equalizer.parameters.timeout(
         const Duration(seconds: 3),
@@ -580,7 +759,11 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       }
 
       await equalizer.setEnabled(equalizerEnabled.value);
-      _equalizerInitialized = true;
+      if (isPlayerA) {
+        _equalizerInitializedA = true;
+      } else {
+        _equalizerInitializedB = true;
+      }
       _equalizerRetryNotBefore = DateTime.fromMillisecondsSinceEpoch(0);
       return true;
     } catch (e, stackTrace) {
@@ -622,6 +805,12 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     if (!initialized) return;
     try {
       await equalizer.setEnabled(enabled);
+      final sibling = _isPlayerAActive ? _androidEqualizerB : _androidEqualizerA;
+      final siblingReady =
+          _isPlayerAActive ? _equalizerInitializedB : _equalizerInitializedA;
+      if (sibling != null && siblingReady) {
+        await sibling.setEnabled(enabled);
+      }
       equalizerEnabled.value = enabled;
       unawaited(addOrUpdateData<bool>('settings', 'equalizerEnabled', enabled));
     } catch (e, stackTrace) {
@@ -649,6 +838,16 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       final clamped = gain.clamp(params.minDecibels, params.maxDecibels);
       await params.bands[index].setGain(clamped);
 
+      final sibling = _isPlayerAActive ? _androidEqualizerB : _androidEqualizerA;
+      final siblingReady =
+          _isPlayerAActive ? _equalizerInitializedB : _equalizerInitializedA;
+      if (sibling != null && siblingReady) {
+        final siblingParams = await sibling.parameters;
+        if (index < siblingParams.bands.length) {
+          await siblingParams.bands[index].setGain(clamped);
+        }
+      }
+
       final gains = params.bands.map((band) => band.gain).toList();
       equalizerBandGains.value = gains;
       unawaited(
@@ -674,6 +873,15 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       final params = await equalizer.parameters;
       for (final band in params.bands) {
         await band.setGain(0);
+      }
+      final sibling = _isPlayerAActive ? _androidEqualizerB : _androidEqualizerA;
+      final siblingReady =
+          _isPlayerAActive ? _equalizerInitializedB : _equalizerInitializedA;
+      if (sibling != null && siblingReady) {
+        final siblingParams = await sibling.parameters;
+        for (final band in siblingParams.bands) {
+          await band.setGain(0);
+        }
       }
       final gains = List<double>.filled(params.bands.length, 0);
       equalizerBandGains.value = gains;
@@ -875,6 +1083,322 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     }
   }
 
+  /// Cancels any active or buffered crossfade transition cleanly.
+  void cancelCrossfade({bool resetStandby = true}) {
+    _crossfadeEpoch++;
+    _crossfadeTimer?.cancel();
+    _crossfadeTimer = null;
+    _crossfadePreparing = false;
+    _crossfadeActive = false;
+    _applyEffectiveVolumeToActivePlayer();
+
+    if (resetStandby) {
+      _crossfadePrepared = false;
+      _preparedNextQueueIndex = null;
+      _preparedNextYtid = null;
+      unawaited(
+        _standbyPlayer.stop().catchError((Object _) {
+          // Best-effort cleanup of standby player.
+        }),
+      );
+    }
+  }
+
+  void _invalidatePreparedCrossfade() {
+    if (_crossfadeActive) return;
+    if (_crossfadePrepared || _crossfadePreparing) {
+      cancelCrossfade();
+    }
+  }
+
+  int? _nextQueueIndexForCrossfade() {
+    if (!_hasCurrentQueueIndex) return null;
+    if (_currentQueueIndex < _queueList.length - 1) {
+      return _currentQueueIndex + 1;
+    }
+    if (repeatNotifier.value == AudioServiceRepeatMode.all &&
+        _queueList.length > 1) {
+      return 0;
+    }
+    return null;
+  }
+
+  Duration _effectiveFadeDuration(Duration trackDuration) {
+    if (!crossfadeEnabled.value || crossfadeDurationSeconds.value <= 0) {
+      return Duration.zero;
+    }
+    if (trackDuration <= const Duration(seconds: 4)) {
+      return Duration.zero;
+    }
+    final requestedMs = crossfadeDurationSeconds.value * 1000;
+    final maxSafeMs = (trackDuration.inMilliseconds ~/ 2) - 500;
+    if (maxSafeMs < 500) return Duration.zero;
+    return Duration(milliseconds: math.min(requestedMs, maxSafeMs));
+  }
+
+  void _onActivePositionTick(Duration position) {
+    if (!crossfadeEnabled.value || crossfadeDurationSeconds.value <= 0) {
+      if (_crossfadeActive || _crossfadePrepared || _crossfadePreparing) {
+        cancelCrossfade();
+      }
+      return;
+    }
+
+    if (_crossfadeActive ||
+        _currentLoadingIndex >= 0 ||
+        _completionEventPending ||
+        sleepTimerEndOfSong ||
+        sleepTimerExpired ||
+        !audioPlayer.playing) {
+      return;
+    }
+
+    if (repeatNotifier.value == AudioServiceRepeatMode.one) return;
+    if (currentSong?['isLive'] == true) return;
+    if (DateTime.now().difference(_lastCrossfadeSwapAt) <
+        const Duration(seconds: 1)) {
+      return;
+    }
+
+    final trackDuration = audioPlayer.duration;
+    if (trackDuration == null || trackDuration <= Duration.zero) return;
+
+    final effectiveFade = _effectiveFadeDuration(trackDuration);
+    if (effectiveFade <= Duration.zero) return;
+
+    final nextIndex = _nextQueueIndexForCrossfade();
+    if (nextIndex == null || nextIndex < 0 || nextIndex >= _queueList.length) {
+      return;
+    }
+
+    final nextSong = _queueList[nextIndex];
+    final nextYtid = songYtid(nextSong);
+    if (nextYtid == null) return;
+
+    if ((_crossfadePrepared || _crossfadePreparing) &&
+        (_preparedNextQueueIndex != nextIndex ||
+            _preparedNextYtid != nextYtid)) {
+      cancelCrossfade();
+    }
+
+    final remaining = trackDuration - position;
+    if (remaining <= Duration.zero) return;
+
+    final prepareThreshold = effectiveFade + const Duration(seconds: 14);
+    if (!_crossfadePrepared &&
+        !_crossfadePreparing &&
+        remaining <= prepareThreshold) {
+      unawaited(
+        _prepareNextTrackForCrossfade(
+          nextIndex,
+          nextSong,
+          epoch: _crossfadeEpoch,
+        ),
+      );
+      return;
+    }
+
+    if (_crossfadePrepared &&
+        _preparedNextQueueIndex == nextIndex &&
+        _preparedNextYtid == nextYtid &&
+        remaining <= effectiveFade &&
+        remaining > const Duration(milliseconds: 120)) {
+      unawaited(
+        _executeCrossfade(
+          nextIndex: nextIndex,
+          effectiveFade: effectiveFade,
+        ),
+      );
+    }
+  }
+
+  Future<void> _prepareNextTrackForCrossfade(
+    int nextIndex,
+    Map nextSong, {
+    required int epoch,
+  }) async {
+    final nextYtid = songYtid(nextSong);
+    if (nextYtid == null || nextYtid.isEmpty) return;
+
+    _crossfadePreparing = true;
+    try {
+      final songData = cloneMap(nextSong);
+      final playback = await _resolvePlaybackSource(songData);
+      if (epoch != _crossfadeEpoch || playback == null) {
+        _crossfadePreparing = false;
+        return;
+      }
+
+      final audioSource = await buildAudioSource(
+        songData,
+        playback.songUrl,
+        playback.isOffline,
+      );
+      if (epoch != _crossfadeEpoch || audioSource == null) {
+        _crossfadePreparing = false;
+        return;
+      }
+
+      final standby = _standbyPlayer;
+      await standby.setVolume(0);
+      await standby.setLoopMode(LoopMode.off);
+      await standby.setSpeed(audioPlayer.speed);
+      await standby.setAudioSource(audioSource).timeout(_songTransitionTimeout);
+
+      if (epoch != _crossfadeEpoch) {
+        unawaited(
+          standby.stop().catchError((Object _) {}),
+        );
+        return;
+      }
+
+      _crossfadePrepared = true;
+      _preparedNextQueueIndex = nextIndex;
+      _preparedNextYtid = nextYtid;
+    } catch (e, stackTrace) {
+      logger.log(
+        'Failed to preload track for crossfade: $nextYtid',
+        error: e,
+        stackTrace: stackTrace,
+      );
+      if (epoch == _crossfadeEpoch) {
+        _crossfadePrepared = false;
+        _preparedNextQueueIndex = null;
+        _preparedNextYtid = null;
+      }
+    } finally {
+      if (epoch == _crossfadeEpoch) {
+        _crossfadePreparing = false;
+      }
+    }
+  }
+
+  Future<void> _executeCrossfade({
+    required int nextIndex,
+    required Duration effectiveFade,
+  }) async {
+    if (_crossfadeActive ||
+        !_crossfadePrepared ||
+        nextIndex < 0 ||
+        nextIndex >= _queueList.length) {
+      return;
+    }
+
+    _crossfadeActive = true;
+    final epoch = _crossfadeEpoch;
+    final outgoingPlayer = audioPlayer;
+    final incomingPlayer = _standbyPlayer;
+    final outgoingWasPlayerA = _isPlayerAActive;
+    final outgoingSong = currentSong;
+    final incomingSong = _queueList[nextIndex];
+    final incomingMediaItem = _getMediaItemForQueue(incomingSong);
+
+    try {
+      await _activateAudioSession();
+      await incomingPlayer.setVolume(0);
+      await incomingPlayer.setSpeed(outgoingPlayer.speed);
+
+      if (epoch != _crossfadeEpoch) return;
+
+      unawaited(
+        incomingPlayer.play().catchError((Object e, StackTrace stackTrace) {
+          logger.log(
+            'Error starting crossfade incoming playback',
+            error: e,
+            stackTrace: stackTrace,
+          );
+        }),
+      );
+
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (epoch != _crossfadeEpoch) {
+        unawaited(incomingPlayer.stop().catchError((Object _) {}));
+        return;
+      }
+
+      if (outgoingSong != null) {
+        _addToHistory(outgoingSong);
+      }
+      listeningStatsService.finishListeningSession(
+        countCurrentTick: true,
+        wasPlaying: true,
+      );
+
+      _isPlayerAActive = !outgoingWasPlayerA;
+      _lastCrossfadeSwapAt = DateTime.now();
+      _currentQueueIndex = nextIndex;
+      mediaItem.add(incomingMediaItem);
+
+      listeningStatsService.startListeningSession(
+        incomingSong,
+        duration: incomingPlayer.duration,
+        isPlaying: true,
+      );
+      unawaited(updateRecentlyPlayed(incomingSong['ytid'], songFallback: incomingSong));
+
+      _syncActiveStreamsSnapshot();
+      _updatePlaybackState(force: true);
+      if (equalizerEnabled.value) {
+        unawaited(_ensureEqualizerConfigured());
+      }
+
+      final fadeMs = effectiveFade.inMilliseconds.clamp(500, 12000);
+      final stopwatch = Stopwatch()..start();
+
+      _crossfadeTimer?.cancel();
+      _crossfadeTimer = Timer.periodic(const Duration(milliseconds: 35), (
+        timer,
+      ) {
+        if (epoch != _crossfadeEpoch) {
+          timer.cancel();
+          return;
+        }
+
+        final progress = (stopwatch.elapsedMilliseconds / fadeMs).clamp(0, 1);
+        final (outFactor, inFactor) = computeCrossfadeVolumes(
+          progress: progress.toDouble(),
+          mode: crossfadeMode.value,
+          curve: crossfadeCurve.value,
+        );
+
+        final scale = (_userVolume * _duckMultiplier).clamp(0, 1);
+        unawaited(
+          outgoingPlayer
+              .setVolume((outFactor * scale).clamp(0, 1).toDouble())
+              .catchError((Object _) {}),
+        );
+        unawaited(
+          incomingPlayer
+              .setVolume((inFactor * scale).clamp(0, 1).toDouble())
+              .catchError((Object _) {}),
+        );
+
+        if (progress >= 1) {
+          timer.cancel();
+          _crossfadeTimer = null;
+          _crossfadeActive = false;
+          _crossfadePrepared = false;
+          _preparedNextQueueIndex = null;
+          _preparedNextYtid = null;
+          _applyEffectiveVolumeToActivePlayer();
+
+          unawaited(outgoingPlayer.stop().catchError((Object _) {}));
+          _preloadUpcomingSongs();
+          if (playNextSongAutomatically.value) {
+            unawaited(_backgroundAddSongsToQueue());
+          }
+        }
+      });
+    } catch (e, stackTrace) {
+      logger.log(
+        'Error executing crossfade',
+        error: e,
+        stackTrace: stackTrace,
+      );
+      cancelCrossfade();
+    }
+  }
+
   Future<void> _handleSongCompletion() async {
     try {
       if (_hasCurrentQueueIndex) {
@@ -985,6 +1509,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
         return;
       }
 
+      _invalidatePreparedCrossfade();
       final insertIndex = playNext
           ? (_currentQueueIndex + 1).clamp(0, _queueList.length)
           : _queueList.length;
@@ -1093,6 +1618,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       final manuallyAddedSongs = replace ? _getUnplayedManualSongs() : <Map>[];
       final shuffleAfterReplace = shuffle ?? shuffleNotifier.value;
       if (replace) {
+        cancelCrossfade();
         _queueList.clear();
         _originalQueueList.clear();
         _originalQueueEntriesById.clear();
@@ -1105,8 +1631,11 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
           unawaited(
             Hive.box('settings').put('shuffleEnabled', shuffleAfterReplace),
           );
-          await audioPlayer.setShuffleModeEnabled(shuffleAfterReplace);
+          await _playerA.setShuffleModeEnabled(shuffleAfterReplace);
+          await _playerB.setShuffleModeEnabled(shuffleAfterReplace);
         }
+      } else {
+        _invalidatePreparedCrossfade();
       }
 
       int? targetQueueIndex;
@@ -1204,7 +1733,9 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
       if (index < _currentQueueIndex) {
         _currentQueueIndex--;
+        _invalidatePreparedCrossfade();
       } else if (index == _currentQueueIndex) {
+        cancelCrossfade();
         if (_queueList.isEmpty) {
           await stop();
         } else {
@@ -1213,6 +1744,8 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
           }
           await _playFromQueue(_currentQueueIndex);
         }
+      } else {
+        _invalidatePreparedCrossfade();
       }
 
       _hydrateQueueEntryIds();
@@ -1223,6 +1756,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   }
 
   void _moveQueueEntry(int oldIndex, int newIndex) {
+    _invalidatePreparedCrossfade();
     final song = _queueList.removeAt(oldIndex);
     _queueList.insert(newIndex, song);
     _currentQueueIndex = indexAfterQueueReorder(
@@ -1277,6 +1811,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
   void clearQueue() {
     try {
+      cancelCrossfade();
       final currentSong = _hasCurrentQueueIndex
           ? cloneMap(_queueList[_currentQueueIndex])
           : null;
@@ -1395,6 +1930,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     }
 
     // Start new transition
+    cancelCrossfade();
     _songTransitionCounter++;
     final currentTransitionId = _songTransitionCounter;
     _currentLoadingIndex = index;
@@ -1738,6 +2274,9 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
           return;
         }
       }
+      _pausedByInterruption = false;
+      await _activateAudioSession();
+      _applyEffectiveVolumeToActivePlayer();
       // Do NOT await play(): its future only completes when playback pauses/
       // stops/finishes (just_audio semantics), which would defer the resume
       // below until the song ended - losing the whole session.
@@ -1765,6 +2304,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     if (isDesktopPlatform && _currentLoadingIndex >= 0)
       _queuePlayWhenReady = false;
     try {
+      cancelCrossfade();
       listeningStatsService.recordListeningSessionProgress(
         wasPlaying: audioPlayer.playing,
       );
@@ -1777,7 +2317,11 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
   Future<void> setVolume(double value) async {
     try {
-      await audioPlayer.setVolume(value.clamp(0.0, 1.0));
+      _userVolume = value.clamp(0, 1).toDouble();
+      final effective = (_userVolume * _duckMultiplier).clamp(0, 1).toDouble();
+      if (!_crossfadeActive) {
+        await audioPlayer.setVolume(effective);
+      }
     } catch (e, stackTrace) {
       logger.log('Error in setVolume()', error: e, stackTrace: stackTrace);
     }
@@ -1785,19 +2329,24 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
   @override
   Future<void> stop() async {
+    cancelCrossfade();
     _debounceTimer?.cancel();
     _completionEventPending = false;
     _currentLoadingIndex = -1;
     _currentLoadingTransitionId = -1;
     _lastError = null;
     _consecutiveErrors = 0;
+    _pausedByInterruption = false;
+    _duckMultiplier = 1;
     try {
       listeningStatsService.finishListeningSession(
         countCurrentTick: true,
         wasPlaying: audioPlayer.playing,
       );
-      await audioPlayer.stop();
+      await _playerA.stop();
+      await _playerB.stop();
       _resetPreloadingState();
+      _syncActiveStreamsSnapshot();
     } catch (e, stackTrace) {
       logger.log('Error in stop()', error: e, stackTrace: stackTrace);
     }
@@ -1823,17 +2372,20 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
   @override
   Future<void> setSpeed(double speed) async {
-    await audioPlayer.setSpeed(speed);
+    await _playerA.setSpeed(speed);
+    await _playerB.setSpeed(speed);
     _updatePlaybackState();
   }
 
   @override
   Future<void> seek(Duration position) async {
     try {
+      cancelCrossfade();
       listeningStatsService.recordListeningSessionProgress(
         wasPlaying: audioPlayer.playing,
       );
       await audioPlayer.seek(position);
+      _activePositionSubject.add(position);
       unawaited(listeningStatsService.flush());
     } catch (e, stackTrace) {
       logger.log('Error in seek()', error: e, stackTrace: stackTrace);
@@ -1917,6 +2469,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       }
 
       _lastError = null;
+      cancelCrossfade();
       if (audioPlayer.playing) {
         listeningStatsService.recordListeningSessionProgress(
           wasPlaying: audioPlayer.playing,
@@ -2143,7 +2696,13 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       final startPlayback = transitionId == null || !isDesktopPlatform
           ? playWhenReady
           : _queuePlayWhenReady;
-      if (startPlayback)
+      _applyEffectiveVolumeToActivePlayer();
+      _syncActiveStreamsSnapshot();
+      if (equalizerEnabled.value) {
+        unawaited(_ensureEqualizerConfigured());
+      }
+      if (startPlayback) {
+        await _activateAudioSession();
         unawaited(
           audioPlayer.play().catchError((Object e, StackTrace stackTrace) {
             logger.log(
@@ -2154,6 +2713,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
             _lastError = e.toString();
           }),
         );
+      }
       unawaited(updateRecentlyPlayed(song['ytid'], songFallback: song));
 
       if (!isOffline) {
@@ -2307,6 +2867,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       };
 
       _lastError = null;
+      cancelCrossfade();
       final wasPlayingBeforeSwap = audioPlayer.playing;
       if (audioPlayer.playing) {
         listeningStatsService.recordListeningSessionProgress(
@@ -2342,6 +2903,10 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
         countCurrentTick: true,
         wasPlaying: wasPlayingBeforeSwap,
       );
+
+      _applyEffectiveVolumeToActivePlayer();
+      _syncActiveStreamsSnapshot();
+      await _activateAudioSession();
 
       await audioPlayer.play().catchError((Object e, StackTrace stackTrace) {
         logger.log(
@@ -2501,6 +3066,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   @override
   Future<void> skipToNext({bool playWhenReady = true}) async {
     try {
+      cancelCrossfade();
       if (_currentQueueIndex < _queueList.length - 1) {
         await _playFromQueue(
           _currentQueueIndex + 1,
@@ -2532,6 +3098,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   @override
   Future<void> skipToPrevious({bool playWhenReady = true}) async {
     try {
+      cancelCrossfade();
       if (_currentQueueIndex > 0) {
         await _playFromQueue(
           _currentQueueIndex - 1,
@@ -2559,11 +3126,13 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
   Future<void> playAgain() async {
     try {
+      cancelCrossfade();
       listeningStatsService.finishListeningSession(
         countCurrentTick: true,
         wasPlaying: audioPlayer.playing,
       );
       await audioPlayer.seek(Duration.zero);
+      _activePositionSubject.add(Duration.zero);
       final song = currentSong;
       if (song != null) {
         listeningStatsService.startListeningSession(
@@ -2650,6 +3219,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
         return;
       }
 
+      _invalidatePreparedCrossfade();
       _hydrateQueueEntryIds();
       final unplayedManualSongs = _getUnplayedManualSongs();
       final manualSongIds = unplayedManualSongs
@@ -2673,7 +3243,8 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
       shuffleNotifier.value = shuffleEnabled;
       unawaited(Hive.box('settings').put('shuffleEnabled', shuffleEnabled));
-      await audioPlayer.setShuffleModeEnabled(shuffleEnabled);
+      await _playerA.setShuffleModeEnabled(shuffleEnabled);
+      await _playerB.setShuffleModeEnabled(shuffleEnabled);
 
       if (_queueList.isEmpty) return;
 
@@ -2681,6 +3252,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       if (!_hasCurrentQueueIndex) return;
 
       if (shuffleEnabled != wasShuffled) {
+        _invalidatePreparedCrossfade();
         _hydrateQueueEntryIds();
         final (unplayedManualSongs, manualSongIds) = _getManualSongData();
 
@@ -2713,9 +3285,16 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       repeatNotifier.value = repeatMode;
       unawaited(Hive.box('settings').put('repeatMode', repeatMode.index));
 
+      if (repeatMode == AudioServiceRepeatMode.one) {
+        cancelCrossfade();
+      } else {
+        _invalidatePreparedCrossfade();
+      }
+
       // Always set loop mode to off - we handle all repeating through _handleSongCompletion
       // This ensures ProcessingState.completed is always fired for proper song transitions
-      await audioPlayer.setLoopMode(LoopMode.off);
+      await _playerA.setLoopMode(LoopMode.off);
+      await _playerB.setLoopMode(LoopMode.off);
     } catch (e, stackTrace) {
       logger.log('Error setting repeat mode', error: e, stackTrace: stackTrace);
     }
@@ -2806,6 +3385,26 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
         stackTrace: stackTrace,
       );
     }
+  }
+
+  /// Releases player, session, and stream subscriptions on teardown.
+  Future<void> disposeHandler() async {
+    cancelCrossfade();
+    _sleepTimer?.cancel();
+    _debounceTimer?.cancel();
+    await _interruptionSub?.cancel();
+    await _becomingNoisySub?.cancel();
+    for (final sub in _playerSubscriptions) {
+      await sub.cancel();
+    }
+    _playerSubscriptions.clear();
+    await _activePositionSubject.close();
+    await _activeBufferedSubject.close();
+    await _activeDurationSubject.close();
+    await _activeVolumeSubject.close();
+    await _queueMapStream.close();
+    await _playerA.dispose();
+    await _playerB.dispose();
   }
 }
 

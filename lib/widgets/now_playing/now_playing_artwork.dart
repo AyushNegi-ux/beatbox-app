@@ -28,6 +28,7 @@ import 'package:beatbox/services/lyrics/lyrics_models.dart';
 import 'package:beatbox/services/settings_manager.dart';
 import 'package:beatbox/utilities/async_loader.dart';
 import 'package:beatbox/widgets/flip_card.dart';
+import 'package:beatbox/widgets/now_playing/lyrics_picker_sheet.dart';
 import 'package:beatbox/widgets/now_playing/synced_lyrics_view.dart';
 import 'package:beatbox/widgets/song_artwork.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
@@ -133,9 +134,12 @@ class _LyricsViewState extends State<_LyricsView> {
   String? _resolvedKey;
   late Future<Lyrics?> _lyricsFuture;
 
+  String? get _ytid => widget.metadata.extras?['ytid']?.toString();
+
   @override
   void initState() {
     super.initState();
+    lyricsSelectionRevision.addListener(_onSelectionChanged);
     _resolveIfNeeded();
   }
 
@@ -145,42 +149,127 @@ class _LyricsViewState extends State<_LyricsView> {
     _resolveIfNeeded();
   }
 
-  void _resolveIfNeeded() {
-    final key = '${widget.metadata.artist} - ${widget.metadata.title}';
-    if (key == _resolvedKey) return;
+  @override
+  void dispose() {
+    lyricsSelectionRevision.removeListener(_onSelectionChanged);
+    super.dispose();
+  }
+
+  void _onSelectionChanged() {
+    if (!mounted) return;
+    setState(() {
+      _resolveIfNeeded(forceRefresh: true);
+    });
+  }
+
+  void _resolveIfNeeded({bool forceRefresh = false}) {
+    final key = '${_ytid ?? ''}|${widget.metadata.artist} - ${widget.metadata.title}';
+    if (!forceRefresh && key == _resolvedKey) return;
     _resolvedKey = key;
     _lyricsFuture = getSongLyricsResult(
       widget.metadata.artist,
       widget.metadata.title,
       duration: widget.metadata.duration,
       album: widget.metadata.album,
+      ytid: _ytid,
+      forceRefresh: forceRefresh,
+    );
+  }
+
+  Widget _buildHeader(BuildContext context, Lyrics lyrics) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final l10n = context.l10n!;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: colorScheme.onSecondaryContainer.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                lyrics.isSynced
+                    ? '${lyrics.source} • ${l10n.lyricsSyncedBadge}'
+                    : '${lyrics.source} • ${l10n.lyricsPlainBadge}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: colorScheme.onSecondaryContainer.withValues(
+                    alpha: 0.8,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton.icon(
+            onPressed: () =>
+                showLyricsPickerSheet(context, metadata: widget.metadata),
+            style: TextButton.styleFrom(
+              foregroundColor: colorScheme.onSecondaryContainer,
+              backgroundColor: colorScheme.onSecondaryContainer.withValues(
+                alpha: 0.12,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            icon: const Icon(FluentIcons.arrow_sync_24_regular, size: 15),
+            label: Text(
+              l10n.switchLyrics,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final l10n = context.l10n!;
 
     Widget unavailable() => Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            FluentIcons.text_quote_24_regular,
-            size: 48,
-            color: colorScheme.onSecondaryContainer.withValues(alpha: 0.5),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            context.l10n!.lyricsNotAvailable,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w500,
-              color: colorScheme.onSecondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              FluentIcons.text_quote_24_regular,
+              size: 48,
+              color: colorScheme.onSecondaryContainer.withValues(alpha: 0.5),
             ),
-            textAlign: TextAlign.center,
-          ),
-        ],
+            const SizedBox(height: 16),
+            Text(
+              l10n.lyricsNotAvailable,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w500,
+                color: colorScheme.onSecondaryContainer,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            FilledButton.tonalIcon(
+              onPressed: () =>
+                  showLyricsPickerSheet(context, metadata: widget.metadata),
+              icon: const Icon(FluentIcons.search_24_regular, size: 18),
+              label: Text(l10n.searchLyrics),
+            ),
+          ],
+        ),
       ),
     );
 
@@ -196,23 +285,28 @@ class _LyricsViewState extends State<_LyricsView> {
         return ValueListenableBuilder<bool>(
           valueListenable: syncedLyricsEnabled,
           builder: (context, syncedEnabled, _) {
-            if (lyrics.isSynced && syncedEnabled) {
-              return SyncedLyricsView(lyrics: lyrics);
-            }
-
-            return SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              physics: const BouncingScrollPhysics(),
-              child: Text(
-                formatPlainLyrics(lyrics),
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w500,
-                  color: colorScheme.onSecondaryContainer,
-                  height: 1.6,
+            return Column(
+              children: [
+                _buildHeader(context, lyrics),
+                Expanded(
+                  child: (lyrics.isSynced && syncedEnabled)
+                      ? SyncedLyricsView(lyrics: lyrics)
+                      : SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+                          physics: const BouncingScrollPhysics(),
+                          child: Text(
+                            formatPlainLyrics(lyrics),
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w500,
+                              color: colorScheme.onSecondaryContainer,
+                              height: 1.6,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
                 ),
-                textAlign: TextAlign.center,
-              ),
+              ],
             );
           },
         );

@@ -62,6 +62,19 @@
   "copyLogsSuccess": "Logs copied successfully",
   "create": "Create",
   "createFolder": "Create folder",
+  "crossfade": "Crossfade",
+  "crossfadeCurve": "Transition curve",
+  "crossfadeCurveEqualPower": "Equal power",
+  "crossfadeCurveExp": "Exponential",
+  "crossfadeCurveLinear": "Linear",
+  "crossfadeCurveLog": "Logarithmic",
+  "crossfadeCurveSCurve": "Smooth S-curve",
+  "crossfadeDescription": "Smoothly fade out the current song as the next track starts.",
+  "crossfadeDuration": "Crossfade duration",
+  "crossfadeDurationSeconds": "{seconds}s",
+  "crossfadeModeFadeInOut": "Fade out, then in",
+  "crossfadeModeOverlap": "Overlap",
+  "crossfadeOff": "Off",
   "custom": "Custom",
   "customPlaylistImgUrl": "Custom playlist image URL",
   "customPlaylistName": "Custom playlist name",
@@ -158,7 +171,15 @@
   "listeningStatsDescription": "Track local listening stats for monthly and yearly recaps.",
   "loading": "Loading",
   "lyrics": "Lyrics",
+  "lyricsAutoMatch": "Auto match",
+  "lyricsNoMatches": "No matching lyrics found. Try editing the title or clearing the artist name to search other languages.",
   "lyricsNotAvailable": "Lyrics not available",
+  "lyricsPlainBadge": "Plain",
+  "lyricsResetMsg": "Lyrics reset to automatic match",
+  "lyricsSearchArtistHint": "Artist (optional)",
+  "lyricsSearchTitleHint": "Song title",
+  "lyricsSyncedBadge": "Synced",
+  "lyricsUpdatedMsg": "Lyrics updated",
   "makeOffline": "Make available offline",
   "minutes": "Minutes",
   "minutesListened": "minutes listened",
@@ -233,6 +254,7 @@
   "restoredSuccess": "Data restored successfully",
   "search": "Search",
   "searchHistoryMsg": "Search history cleared",
+  "searchLyrics": "Search lyrics",
   "selectDuration": "Select duration",
   "setTimer": "Set timer",
   "settingChangedMsg": "Settings updated successfully",
@@ -432,8 +454,16 @@
       }
     }
   },
+  "@crossfadeDurationSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "syncedLyrics": "Synced lyrics",
   "syncedLyricsDescription": "Highlight the current line and scroll along with the song when timed lyrics are available.",
+  "switchLyrics": "Switch lyrics",
   "tapToView": "Tap to view",
   "themeMode": "Theme mode",
   "themeModeDark": "Dark",

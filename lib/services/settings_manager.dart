@@ -22,6 +22,7 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:beatbox/screens/playlist_page.dart';
 import 'package:beatbox/screens/user_songs_page.dart';
+import 'package:beatbox/services/audio/crossfade_models.dart';
 import 'package:beatbox/utilities/language_utils.dart';
 import 'package:hive_ce/hive_ce.dart';
 import 'package:material_ui/material_ui.dart';
@@ -75,6 +76,44 @@ final showAudioQualityBadge = ValueNotifier<bool>(
 final syncedLyricsEnabled = ValueNotifier<bool>(
   Hive.box('settings').get('syncedLyricsEnabled', defaultValue: true),
 );
+
+CrossfadeMode _readCrossfadeMode() {
+  final raw = Hive.box('settings')
+      .get('crossfadeMode', defaultValue: CrossfadeMode.equalPower.name)
+      ?.toString();
+  return CrossfadeMode.values.firstWhere(
+    (m) => m.name == raw,
+    orElse: () => CrossfadeMode.equalPower,
+  );
+}
+
+CrossfadeCurve _readCrossfadeCurve() {
+  final raw = Hive.box('settings')
+      .get('crossfadeCurve', defaultValue: CrossfadeCurve.sCurve.name)
+      ?.toString();
+  return CrossfadeCurve.values.firstWhere(
+    (c) => c.name == raw,
+    orElse: () => CrossfadeCurve.sCurve,
+  );
+}
+
+int _readCrossfadeDurationSeconds() {
+  final raw = Hive.box('settings').get('crossfadeDurationSeconds', defaultValue: 5);
+  final value = raw is num ? raw.toInt() : 5;
+  return value.clamp(1, 12);
+}
+
+final crossfadeEnabled = ValueNotifier<bool>(
+  Hive.box('settings').get('crossfadeEnabled', defaultValue: false),
+);
+
+final crossfadeDurationSeconds = ValueNotifier<int>(
+  _readCrossfadeDurationSeconds(),
+);
+
+final crossfadeMode = ValueNotifier<CrossfadeMode>(_readCrossfadeMode());
+
+final crossfadeCurve = ValueNotifier<CrossfadeCurve>(_readCrossfadeCurve());
 
 List<double> _readEqualizerGains() {
   final raw = Hive.box('settings')
@@ -181,6 +220,13 @@ void reloadSettingsFromStorage() {
     'syncedLyricsEnabled',
     defaultValue: true,
   );
+  crossfadeEnabled.value = settings.get(
+    'crossfadeEnabled',
+    defaultValue: false,
+  );
+  crossfadeDurationSeconds.value = _readCrossfadeDurationSeconds();
+  crossfadeMode.value = _readCrossfadeMode();
+  crossfadeCurve.value = _readCrossfadeCurve();
   equalizerEnabled.value = settings.get(
     'equalizerEnabled',
     defaultValue: false,
