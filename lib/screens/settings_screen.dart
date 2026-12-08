@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends StatefulWidget {
   final Color accentColor;
   final bool dynamicThemeFromArt;
   final bool amoledMode;
   final String playerBgStyle;
   final String playerLayoutStyle;
   final int crossfadeSeconds;
+  final bool autoplayEnabled;
   final String eqPreset;
   final double volumeBoostDb;
   final double playbackSpeed;
@@ -22,7 +23,8 @@ class SettingsScreen extends StatelessWidget {
   final ValueChanged<bool> onToggleAmoled;
   final ValueChanged<String> onSelectPlayerBg;
   final ValueChanged<String> onSelectPlayerLayout;
-  final VoidCallback onOpenCrossfade;
+  final ValueChanged<int> onChangeCrossfade;
+  final ValueChanged<bool> onToggleAutoplay;
   final ValueChanged<String> onSelectEqPreset;
   final ValueChanged<double> onChangeVolumeBoost;
   final ValueChanged<double> onSelectSpeed;
@@ -42,6 +44,7 @@ class SettingsScreen extends StatelessWidget {
     required this.playerBgStyle,
     required this.playerLayoutStyle,
     required this.crossfadeSeconds,
+    required this.autoplayEnabled,
     required this.eqPreset,
     required this.volumeBoostDb,
     required this.playbackSpeed,
@@ -57,7 +60,8 @@ class SettingsScreen extends StatelessWidget {
     required this.onToggleAmoled,
     required this.onSelectPlayerBg,
     required this.onSelectPlayerLayout,
-    required this.onOpenCrossfade,
+    required this.onChangeCrossfade,
+    required this.onToggleAutoplay,
     required this.onSelectEqPreset,
     required this.onChangeVolumeBoost,
     required this.onSelectSpeed,
@@ -70,6 +74,45 @@ class SettingsScreen extends StatelessWidget {
     required this.onResetStats,
   });
 
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  late Color _accent;
+  late bool _dynamicArt;
+  late bool _amoled;
+  late String _playerBg;
+  late String _playerLayout;
+  late int _crossfade;
+  late bool _autoplay;
+  late String _eqPreset;
+  late double _volumeBoost;
+  late double _speed;
+  late double _pitch;
+  late bool _skipSilence;
+  late bool _lowData;
+  late List<String> _blocked;
+
+  @override
+  void initState() {
+    super.initState();
+    _accent = widget.accentColor;
+    _dynamicArt = widget.dynamicThemeFromArt;
+    _amoled = widget.amoledMode;
+    _playerBg = widget.playerBgStyle;
+    _playerLayout = widget.playerLayoutStyle;
+    _crossfade = widget.crossfadeSeconds;
+    _autoplay = widget.autoplayEnabled;
+    _eqPreset = widget.eqPreset;
+    _volumeBoost = widget.volumeBoostDb;
+    _speed = widget.playbackSpeed;
+    _pitch = widget.playbackPitch;
+    _skipSilence = widget.skipSilence;
+    _lowData = widget.lowDataMode;
+    _blocked = List.from(widget.blockedArtists);
+  }
+
   Widget _sectionHeader(String title) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
@@ -79,7 +122,7 @@ class SettingsScreen extends StatelessWidget {
           fontSize: 11,
           fontWeight: FontWeight.w800,
           letterSpacing: 1.3,
-          color: accentColor,
+          color: _accent,
         ),
       ),
     );
@@ -89,7 +132,7 @@ class SettingsScreen extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
-        color: amoledMode ? const Color(0xFF101010) : const Color(0xFF1C1C1C),
+        color: _amoled ? const Color(0xFF101010) : const Color(0xFF1C1C1C),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: Colors.white10),
       ),
@@ -99,7 +142,7 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bgColor = amoledMode ? Colors.black : const Color(0xFF121212);
+    final bgColor = _amoled ? Colors.black : const Color(0xFF121212);
 
     return Scaffold(
       backgroundColor: bgColor,
@@ -116,27 +159,33 @@ class SettingsScreen extends StatelessWidget {
           _sectionHeader('Appearance & Player UI'),
           _cardGroup([
             SwitchListTile(
-              activeColor: accentColor,
-              secondary: Icon(Icons.palette_outlined, color: accentColor),
+              activeColor: _accent,
+              secondary: Icon(Icons.palette_outlined, color: _accent),
               title: const Text('Dynamic Color from Album Art'),
               subtitle: const Text(
                 'Tints navigation & player to the current song',
                 style: TextStyle(fontSize: 12, color: Colors.white60),
               ),
-              value: dynamicThemeFromArt,
-              onChanged: onToggleDynamicTheme,
+              value: _dynamicArt,
+              onChanged: (v) {
+                setState(() => _dynamicArt = v);
+                widget.onToggleDynamicTheme(v);
+              },
             ),
             const Divider(height: 1, color: Colors.white10),
             SwitchListTile(
-              activeColor: accentColor,
-              secondary: Icon(Icons.contrast_rounded, color: accentColor),
+              activeColor: _accent,
+              secondary: Icon(Icons.contrast_rounded, color: _accent),
               title: const Text('Pure Black AMOLED Mode'),
               subtitle: const Text(
                 'True black background for OLED displays',
                 style: TextStyle(fontSize: 12, color: Colors.white60),
               ),
-              value: amoledMode,
-              onChanged: onToggleAmoled,
+              value: _amoled,
+              onChanged: (v) {
+                setState(() => _amoled = v);
+                widget.onToggleAmoled(v);
+              },
             ),
             const Divider(height: 1, color: Colors.white10),
             Padding(
@@ -157,17 +206,20 @@ class SettingsScreen extends StatelessWidget {
                       ('vinyl', 'Vinyl Disc'),
                       ('minimal', 'Minimal'),
                     ].map((e) {
-                      final sel = playerLayoutStyle == e.$1;
+                      final sel = _playerLayout == e.$1;
                       return ChoiceChip(
                         label: Text(e.$2),
                         selected: sel,
-                        selectedColor: accentColor,
+                        selectedColor: _accent,
                         labelStyle: TextStyle(
                           color: sel ? Colors.black : Colors.white,
                           fontWeight: FontWeight.bold,
                           fontSize: 12,
                         ),
-                        onSelected: (_) => onSelectPlayerLayout(e.$1),
+                        onSelected: (_) {
+                          setState(() => _playerLayout = e.$1);
+                          widget.onSelectPlayerLayout(e.$1);
+                        },
                       );
                     }).toList(),
                   ),
@@ -185,17 +237,20 @@ class SettingsScreen extends StatelessWidget {
                       ('amoled', 'AMOLED'),
                       ('midnight', 'Midnight'),
                     ].map((e) {
-                      final sel = playerBgStyle == e.$1;
+                      final sel = _playerBg == e.$1;
                       return ChoiceChip(
                         label: Text(e.$2),
                         selected: sel,
-                        selectedColor: accentColor,
+                        selectedColor: _accent,
                         labelStyle: TextStyle(
                           color: sel ? Colors.black : Colors.white,
                           fontWeight: FontWeight.bold,
                           fontSize: 12,
                         ),
-                        onSelected: (_) => onSelectPlayerBg(e.$1),
+                        onSelected: (_) {
+                          setState(() => _playerBg = e.$1);
+                          widget.onSelectPlayerBg(e.$1);
+                        },
                       );
                     }).toList(),
                   ),
@@ -206,10 +261,13 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Row(
-                    children: themeChoices.map((c) {
-                      final isSel = c.toARGB32() == accentColor.toARGB32();
+                    children: widget.themeChoices.map((c) {
+                      final isSel = c.toARGB32() == _accent.toARGB32();
                       return GestureDetector(
-                        onTap: () => onSelectAccentColor(c),
+                        onTap: () {
+                          setState(() => _accent = c);
+                          widget.onSelectAccentColor(c);
+                        },
                         child: Container(
                           margin: const EdgeInsets.only(right: 12),
                           width: 32,
@@ -232,23 +290,78 @@ class SettingsScreen extends StatelessWidget {
 
           _sectionHeader('Audio & Playback'),
           _cardGroup([
-            ListTile(
-              leading: Icon(Icons.graphic_eq, color: accentColor),
-              title: const Text('Crossfade Duration'),
-              subtitle: Text(
-                crossfadeSeconds > 0 ? '${crossfadeSeconds}s smooth fade' : 'Off',
-                style: const TextStyle(fontSize: 12, color: Colors.white60),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.graphic_eq, color: _accent, size: 20),
+                          const SizedBox(width: 8),
+                          const Text(
+                            'Crossfade (Equal-Power)',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        _crossfade == 0 ? 'Off' : '${_crossfade}s',
+                        style: TextStyle(
+                          color: _accent,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    activeColor: _accent,
+                    min: 0,
+                    max: 12,
+                    divisions: 12,
+                    label: _crossfade == 0 ? 'Off' : '${_crossfade}s',
+                    value: _crossfade.toDouble(),
+                    onChanged: (val) {
+                      final sec = val.round();
+                      setState(() => _crossfade = sec);
+                      widget.onChangeCrossfade(sec);
+                    },
+                  ),
+                ],
               ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: onOpenCrossfade,
             ),
             const Divider(height: 1, color: Colors.white10),
             SwitchListTile(
-              activeColor: accentColor,
-              secondary: Icon(Icons.fast_forward_rounded, color: accentColor),
+              activeColor: _accent,
+              secondary: Icon(Icons.auto_awesome_rounded, color: _accent),
+              title: const Text('Autoplay Similar Songs'),
+              subtitle: const Text(
+                'Play similar tracks when your queue ends',
+                style: TextStyle(fontSize: 12, color: Colors.white60),
+              ),
+              value: _autoplay,
+              onChanged: (v) {
+                setState(() => _autoplay = v);
+                widget.onToggleAutoplay(v);
+              },
+            ),
+            const Divider(height: 1, color: Colors.white10),
+            SwitchListTile(
+              activeColor: _accent,
+              secondary: Icon(Icons.fast_forward_rounded, color: _accent),
               title: const Text('Skip Silence'),
-              value: skipSilence,
-              onChanged: onToggleSkipSilence,
+              value: _skipSilence,
+              onChanged: (v) {
+                setState(() => _skipSilence = v);
+                widget.onToggleSkipSilence(v);
+              },
             ),
             const Divider(height: 1, color: Colors.white10),
             Padding(
@@ -265,17 +378,20 @@ class SettingsScreen extends StatelessWidget {
                     spacing: 8,
                     children: ['Flat', 'Bass Boost', 'Pop', 'Rock', 'Vocal']
                         .map((p) {
-                      final sel = eqPreset == p;
+                      final sel = _eqPreset == p;
                       return ChoiceChip(
                         label: Text(p),
                         selected: sel,
-                        selectedColor: accentColor,
+                        selectedColor: _accent,
                         labelStyle: TextStyle(
                           color: sel ? Colors.black : Colors.white,
                           fontWeight: FontWeight.bold,
                           fontSize: 12,
                         ),
-                        onSelected: (_) => onSelectEqPreset(p),
+                        onSelected: (_) {
+                          setState(() => _eqPreset = p);
+                          widget.onSelectEqPreset(p);
+                        },
                       );
                     }).toList(),
                   ),
@@ -288,21 +404,24 @@ class SettingsScreen extends StatelessWidget {
                         style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                       ),
                       Text(
-                        '+${volumeBoostDb.toInt()} dB',
+                        '+${_volumeBoost.toInt()} dB',
                         style: TextStyle(
-                          color: accentColor,
+                          color: _accent,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                     ],
                   ),
                   Slider(
-                    activeColor: accentColor,
+                    activeColor: _accent,
                     min: 0,
                     max: 10,
                     divisions: 5,
-                    value: volumeBoostDb,
-                    onChanged: onChangeVolumeBoost,
+                    value: _volumeBoost,
+                    onChanged: (v) {
+                      setState(() => _volumeBoost = v);
+                      widget.onChangeVolumeBoost(v);
+                    },
                   ),
                   const Text(
                     'Playback Speed & Pitch',
@@ -312,17 +431,20 @@ class SettingsScreen extends StatelessWidget {
                   Wrap(
                     spacing: 8,
                     children: [0.75, 1.0, 1.25, 1.5].map((s) {
-                      final sel = playbackSpeed == s;
+                      final sel = _speed == s;
                       return ChoiceChip(
                         label: Text('${s}x'),
                         selected: sel,
-                        selectedColor: accentColor,
+                        selectedColor: _accent,
                         labelStyle: TextStyle(
                           color: sel ? Colors.black : Colors.white,
                           fontWeight: FontWeight.bold,
                           fontSize: 12,
                         ),
-                        onSelected: (_) => onSelectSpeed(s),
+                        onSelected: (_) {
+                          setState(() => _speed = s);
+                          widget.onSelectSpeed(s);
+                        },
                       );
                     }).toList(),
                   ),
@@ -330,17 +452,20 @@ class SettingsScreen extends StatelessWidget {
                   Wrap(
                     spacing: 8,
                     children: [0.85, 1.0, 1.15].map((p) {
-                      final sel = playbackPitch == p;
+                      final sel = _pitch == p;
                       return ChoiceChip(
                         label: Text('Pitch ${p}x'),
                         selected: sel,
-                        selectedColor: accentColor,
+                        selectedColor: _accent,
                         labelStyle: TextStyle(
                           color: sel ? Colors.black : Colors.white,
                           fontWeight: FontWeight.bold,
                           fontSize: 12,
                         ),
-                        onSelected: (_) => onSelectPitch(p),
+                        onSelected: (_) {
+                          setState(() => _pitch = p);
+                          widget.onSelectPitch(p);
+                        },
                       );
                     }).toList(),
                   ),
@@ -352,17 +477,20 @@ class SettingsScreen extends StatelessWidget {
           _sectionHeader('Content & Privacy'),
           _cardGroup([
             SwitchListTile(
-              activeColor: accentColor,
-              secondary: Icon(Icons.data_saver_on_rounded, color: accentColor),
+              activeColor: _accent,
+              secondary: Icon(Icons.data_saver_on_rounded, color: _accent),
               title: const Text('Low Data Mode'),
               subtitle: const Text(
                 'Fewer background carousels on mobile data',
                 style: TextStyle(fontSize: 12, color: Colors.white60),
               ),
-              value: lowDataMode,
-              onChanged: onToggleLowData,
+              value: _lowData,
+              onChanged: (v) {
+                setState(() => _lowData = v);
+                widget.onToggleLowData(v);
+              },
             ),
-            if (blockedArtists.isNotEmpty) ...[
+            if (_blocked.isNotEmpty) ...[
               const Divider(height: 1, color: Colors.white10),
               Padding(
                 padding: const EdgeInsets.all(14),
@@ -376,10 +504,13 @@ class SettingsScreen extends StatelessWidget {
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 8,
-                      children: blockedArtists
+                      children: _blocked
                           .map((a) => InputChip(
                                 label: Text(a, style: const TextStyle(fontSize: 12)),
-                                onDeleted: () => onUnblockArtist(a),
+                                onDeleted: () {
+                                  setState(() => _blocked.remove(a));
+                                  widget.onUnblockArtist(a);
+                                },
                               ))
                           .toList(),
                     ),
@@ -392,25 +523,25 @@ class SettingsScreen extends StatelessWidget {
           _sectionHeader('Backup & Statistics'),
           _cardGroup([
             ListTile(
-              leading: Icon(Icons.upload_rounded, color: accentColor),
+              leading: Icon(Icons.upload_rounded, color: _accent),
               title: const Text('Backup Library to Clipboard'),
-              onTap: onBackupLibrary,
+              onTap: widget.onBackupLibrary,
             ),
             const Divider(height: 1, color: Colors.white10),
             ListTile(
-              leading: Icon(Icons.download_rounded, color: accentColor),
+              leading: Icon(Icons.download_rounded, color: _accent),
               title: const Text('Restore Library from Clipboard'),
-              onTap: onRestoreLibrary,
+              onTap: widget.onRestoreLibrary,
             ),
             const Divider(height: 1, color: Colors.white10),
             ListTile(
               leading: const Icon(Icons.restart_alt_rounded, color: Colors.redAccent),
               title: const Text('Reset Listening Stats'),
               subtitle: Text(
-                '$totalPlays plays · $totalMinutes mins listened',
+                '${widget.totalPlays} plays · ${widget.totalMinutes} mins listened',
                 style: const TextStyle(fontSize: 12, color: Colors.white60),
               ),
-              onTap: onResetStats,
+              onTap: widget.onResetStats,
             ),
           ]),
         ],
