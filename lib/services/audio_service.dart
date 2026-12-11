@@ -1268,14 +1268,16 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       }
 
       final standby = _standbyPlayer;
+      await standby.setLoopMode(LoopMode.off);
+      await standby.setSpeed(audioPlayer.speed);
+      await standby.setAudioSource(audioSource).timeout(_songTransitionTimeout);
+
+      // Set volume AFTER setAudioSource so Android ExoPlayer applies it cleanly.
       final standbyInitialVol =
           (crossfadeEnabled.value && crossfadeDurationSeconds.value > 0)
           ? 0
           : (_userVolume * _duckMultiplier).clamp(0, 1);
       await standby.setVolume(standbyInitialVol.toDouble());
-      await standby.setLoopMode(LoopMode.off);
-      await standby.setSpeed(audioPlayer.speed);
-      await standby.setAudioSource(audioSource).timeout(_songTransitionTimeout);
 
       if (epoch != _crossfadeEpoch) {
         unawaited(
@@ -1287,6 +1289,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       _crossfadePrepared = true;
       _preparedNextQueueIndex = nextIndex;
       _preparedNextYtid = nextYtid;
+      logger.log('Crossfade/gapless prepared track $nextYtid at index $nextIndex');
     } catch (e, stackTrace) {
       logger.log(
         'Failed to preload track for crossfade/gapless: $nextYtid',
@@ -1329,8 +1332,8 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
     try {
       await _activateAudioSession();
-      await incomingPlayer.setVolume(0);
       await incomingPlayer.setSpeed(outgoingPlayer.speed);
+      await incomingPlayer.setVolume(0);
 
       if (epoch != _crossfadeEpoch) return;
 
@@ -1356,6 +1359,12 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
         unawaited(incomingPlayer.stop().catchError((Object _) {}));
         return;
       }
+
+      // Re-assert volume=0 right after play() starts on Android before ramping up.
+      unawaited(incomingPlayer.setVolume(0).catchError((Object _) {}));
+      logger.log(
+        'Crossfade started -> index $nextIndex (${effectiveFade.inMilliseconds}ms)',
+      );
 
       if (outgoingSong != null) {
         _addToHistory(outgoingSong);
@@ -1392,8 +1401,9 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       );
       final stopwatch = Stopwatch()..start();
 
+      // 50ms (~20 steps/s) prevents Android MethodChannel setVolume congestion.
       _crossfadeTimer?.cancel();
-      _crossfadeTimer = Timer.periodic(const Duration(milliseconds: 20), (
+      _crossfadeTimer = Timer.periodic(const Duration(milliseconds: 50), (
         timer,
       ) {
         if (epoch != _crossfadeEpoch) {
@@ -2437,9 +2447,9 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       if (wasPaused && targetVol > 0) {
         final fadeEpoch = _playPauseFadeEpoch;
         final playerRef = audioPlayer;
-        const fadeMs = 220;
+        const fadeMs = 200;
         final stopwatch = Stopwatch()..start();
-        _playPauseFadeTimer = Timer.periodic(const Duration(milliseconds: 20), (
+        _playPauseFadeTimer = Timer.periodic(const Duration(milliseconds: 50), (
           timer,
         ) {
           if (fadeEpoch != _playPauseFadeEpoch || _crossfadeActive) {
@@ -2480,7 +2490,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       if (activeRef.playing) {
         final fadeEpoch = _playPauseFadeEpoch;
         final startVol = activeRef.volume.clamp(0, 1).toDouble();
-        const fadeMs = 180;
+        const fadeMs = 200;
         if (startVol > 0.02) {
           final stopwatch = Stopwatch()..start();
           while (fadeEpoch == _playPauseFadeEpoch &&
@@ -2499,7 +2509,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
                     .catchError((Object _) {}),
               );
             }
-            await Future<void>.delayed(const Duration(milliseconds: 20));
+            await Future<void>.delayed(const Duration(milliseconds: 50));
           }
         }
       }
