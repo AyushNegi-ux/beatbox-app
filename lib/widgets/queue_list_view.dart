@@ -25,9 +25,6 @@ import 'dart:io';
 import 'package:audio_service/audio_service.dart';
 import 'package:beatbox/extensions/l10n.dart';
 import 'package:beatbox/main.dart';
-import 'package:beatbox/services/data_manager.dart';
-import 'package:beatbox/services/settings_manager.dart';
-import 'package:beatbox/utilities/flutter_toast.dart';
 import 'package:beatbox/widgets/confirmation_dialog.dart';
 import 'package:beatbox/widgets/no_artwork_cube.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -223,57 +220,13 @@ class _QueueWidgetState extends State<QueueWidget> {
               ],
             ),
           ),
-          if (!offlineMode.value)
-            ValueListenableBuilder<bool>(
-              valueListenable: automixEnabled,
-              builder: (_, isAutomix, __) {
-                return IconButton.filledTonal(
-                  onPressed: () {
-                    final nextVal = !isAutomix;
-                    automixEnabled.value = nextVal;
-                    unawaited(
-                      addOrUpdateData<bool>(
-                        'settings',
-                        'automixEnabled',
-                        nextVal,
-                      ),
-                    );
-                    if (nextVal) {
-                      audioHandler.refreshAutomixQueue();
-                    }
-                    showToast(
-                      context,
-                      nextVal
-                          ? '${context.l10n!.automix} ON'
-                          : '${context.l10n!.automix} OFF',
-                    );
-                  },
-                  icon: Icon(
-                    FluentIcons.sparkle_24_filled,
-                    size: 18,
-                    color: isAutomix
-                        ? colorScheme.primary
-                        : colorScheme.onSurfaceVariant,
-                  ),
-                  style: IconButton.styleFrom(
-                    backgroundColor: isAutomix
-                        ? colorScheme.primaryContainer
-                        : null,
-                  ),
-                  tooltip: context.l10n!.automix,
-                  visualDensity: VisualDensity.compact,
-                );
-              },
-            ),
-          if (_queue.length > 1) ...[
-            const SizedBox(width: 6),
+          if (_queue.length > 1)
             IconButton.filledTonal(
               onPressed: _shuffleQueue,
               icon: const Icon(FluentIcons.arrow_shuffle_24_filled, size: 18),
               tooltip: context.l10n!.shuffle,
               visualDensity: VisualDensity.compact,
             ),
-          ],
           if (_queue.isNotEmpty) ...[
             const SizedBox(width: 8),
             FilledButton.tonalIcon(
