@@ -1466,7 +1466,6 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       listeningStatsService.startListeningSession(
         incomingSong,
         duration: incomingPlayer.duration,
-        isPlaying: true,
       );
       unawaited(
         updateRecentlyPlayed(incomingSong['ytid'], songFallback: incomingSong),
@@ -1644,7 +1643,6 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       listeningStatsService.startListeningSession(
         incomingSong,
         duration: incomingPlayer.duration,
-        isPlaying: true,
       );
       unawaited(
         updateRecentlyPlayed(incomingSong['ytid'], songFallback: incomingSong),
@@ -1770,17 +1768,6 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     if (_shouldExtendQueue()) {
       unawaited(_extendQueueIfNeeded());
     }
-  }
-
-  Map? _getCurrentSongForRecommendations() {
-    final currentMediaItem = mediaItem.valueOrNull;
-
-    if (currentMediaItem == null || currentMediaItem.id.isEmpty) {
-      logger.log('No current media item available');
-      return null;
-    }
-
-    return mediaItemToMap(currentMediaItem);
   }
 
   void _addToHistory(Map song) {

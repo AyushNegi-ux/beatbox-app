@@ -22,7 +22,7 @@ import 'dart:typed_data';
 
 import 'package:beatbox/services/together/schnorr.dart';
 import 'package:crypto/crypto.dart';
-import 'package:cryptography/cryptography.dart';
+import 'package:cryptography/cryptography.dart' hide Hmac;
 
 /// 12-character Listen Together room code (`XXXX-XXXX-XXXX`) and E2E AES-256-GCM helpers
 /// ported from OpenTune's `RoomCode.kt`.

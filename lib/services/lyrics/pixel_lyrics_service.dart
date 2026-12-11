@@ -22,7 +22,6 @@ import 'dart:math' as math;
 import 'package:beatbox/main.dart' show logger;
 import 'package:beatbox/services/data_manager.dart';
 import 'package:beatbox/services/lyrics/lrc_parser.dart';
-import 'package:beatbox/services/lyrics/lyrics_models.dart';
 import 'package:beatbox/services/lyrics/lyrics_query.dart';
 import 'package:beatbox/services/lyrics_manager.dart';
 import 'package:crypto/crypto.dart';
@@ -494,9 +493,7 @@ class PixelLyricsService {
           albumName: track.album,
           durationSeconds: track.duration?.inSeconds,
           rawPlainLyrics: result.plain,
-          rawSyncedLyrics: null,
           preParsedLyrics: result,
-          isInstrumental: false,
         ),
       ];
     } catch (_) {

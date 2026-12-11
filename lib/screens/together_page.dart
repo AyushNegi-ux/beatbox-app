@@ -397,8 +397,6 @@ class _TogetherPageState extends State<TogetherPage> {
     ColorScheme colorScheme,
     TogetherRoom room,
   ) {
-    final l10n = context.l10n!;
-
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
       children: [

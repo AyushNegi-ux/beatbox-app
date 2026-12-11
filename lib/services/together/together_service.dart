@@ -1065,7 +1065,8 @@ class _TogetherSession {
     }
 
     final targetMs = togetherTargetPositionMs(s, nowMs, _offsetMs);
-    final currentId = songYtid(handler.currentSong);
+    final currentSongMap = handler.currentSong;
+    final currentId = currentSongMap == null ? null : songYtid(currentSongMap);
 
     if (currentId != track.id) {
       if (_syncLoadPending || (!fresh && nowMs < _settleUntilMs)) return;
@@ -1172,7 +1173,8 @@ class _TogetherSession {
   }
 
   bool _agrees(TogetherStateMsg s, int nowMs) {
-    final currentId = songYtid(handler.currentSong);
+    final currentSongMap = handler.currentSong;
+    final currentId = currentSongMap == null ? null : songYtid(currentSongMap);
     final posMs = handler.currentPositionData.position.inMilliseconds;
     return s.track?.id == currentId &&
         s.playing == handler.audioPlayer.playing &&
