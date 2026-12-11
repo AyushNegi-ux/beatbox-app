@@ -24,3 +24,33 @@ import 'dart:math' as math;
   final angle = p * (math.pi / 2);
   return (math.cos(angle), math.sin(angle));
 }
+
+String _normalizedAlbumName(Map? song) {
+  if (song == null) return '';
+  final direct = song['album']?.toString().trim();
+  if (direct != null && direct.isNotEmpty) {
+    return direct.toLowerCase();
+  }
+  final moreInfo = song['more_info'];
+  if (moreInfo is Map) {
+    final nested = moreInfo['album']?.toString().trim();
+    if (nested != null && nested.isNotEmpty) {
+      return nested.toLowerCase();
+    }
+  }
+  return '';
+}
+
+/// Returns true when [current] and [next] are consecutive tracks from the same
+/// non-empty album so they can transition gaplessly without volume overlap.
+bool isSameAlbumConsecutivePair(
+  Map? current,
+  Map? next, {
+  required int currentIndex,
+  required int nextIndex,
+}) {
+  if (nextIndex != currentIndex + 1) return false;
+  final currentAlbum = _normalizedAlbumName(current);
+  if (currentAlbum.isEmpty) return false;
+  return currentAlbum == _normalizedAlbumName(next);
+}
