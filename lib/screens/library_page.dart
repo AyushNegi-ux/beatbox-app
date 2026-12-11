@@ -29,6 +29,8 @@ import 'package:beatbox/services/playlist_download_service.dart';
 import 'package:beatbox/services/playlists_manager.dart';
 import 'package:beatbox/services/router_service.dart';
 import 'package:beatbox/services/settings_manager.dart';
+import 'package:beatbox/services/together/together_models.dart';
+import 'package:beatbox/services/together/together_service.dart';
 import 'package:beatbox/utilities/app_utils.dart';
 import 'package:beatbox/utilities/async_loader.dart';
 import 'package:beatbox/utilities/flutter_toast.dart';
@@ -268,10 +270,30 @@ class _LibraryPageState extends State<LibraryPage> {
                   onPressed: () =>
                       NavigationManager.router.go('/library/radioStations'),
                   cubeIcon: FluentIcons.sound_source_24_regular,
-                  borderRadius: hasCustomPlaylists || hasFolders
-                      ? BorderRadius.zero
-                      : commonCustomBarRadiusLast,
                   showBuildActions: false,
+                ),
+                ValueListenableBuilder<TogetherRoom?>(
+                  valueListenable: TogetherService.instance.room,
+                  builder: (context, room, _) {
+                    final l10n = context.l10n!;
+                    final subtitle = room == null
+                        ? l10n.listenTogetherWithFriends
+                        : room.hosting
+                        ? l10n.togetherYourRoomCount(room.members.length)
+                        : l10n.togetherRoomWithHost(
+                            room.hostName ?? l10n.host,
+                          );
+                    return PlaylistBar(
+                      '${l10n.listenTogether} · $subtitle',
+                      onPressed: () =>
+                          NavigationManager.router.go('/library/together'),
+                      cubeIcon: FluentIcons.channel_share_24_regular,
+                      borderRadius: hasCustomPlaylists || hasFolders
+                          ? BorderRadius.zero
+                          : commonCustomBarRadiusLast,
+                      showBuildActions: false,
+                    );
+                  },
                 ),
               ],
             ],

@@ -303,6 +303,20 @@ class SettingsPage extends StatelessWidget {
           },
         ),
         ValueListenableBuilder<bool>(
+          valueListenable: noRepeatInSession,
+          builder: (_, value, __) {
+            return CustomBar(
+              context.l10n!.noRepeatInSession,
+              FluentIcons.arrow_counterclockwise_24_regular,
+              description: context.l10n!.noRepeatInSessionDescription,
+              trailing: Switch(
+                value: value,
+                onChanged: (val) => _toggleNoRepeatInSession(context, val),
+              ),
+            );
+          },
+        ),
+        ValueListenableBuilder<bool>(
           valueListenable: externalRecommendations,
           builder: (_, value, __) {
             return CustomBar(
@@ -408,6 +422,12 @@ class SettingsPage extends StatelessWidget {
               }
             },
           ),
+        ),
+        CustomBar(
+          context.l10n!.listenTogether,
+          FluentIcons.channel_share_24_regular,
+          description: context.l10n!.listenTogetherHeroDescription,
+          onTap: () => unawaited(context.push(NavigationManager.togetherPath)),
         ),
         CustomBar(
           context.l10n!.importSpotifyPlaylist,
@@ -911,159 +931,420 @@ class SettingsPage extends StatelessWidget {
     }
   }
 
+  void _toggleAutomix(BuildContext context, bool value) {
+    automixEnabled.value = value;
+    unawaited(addOrUpdateData<bool>('settings', 'automixEnabled', value));
+    audioHandler.cancelCrossfade();
+    if (value) {
+      audioHandler.refreshAutomixQueue();
+    }
+    showToast(context, context.l10n!.settingChangedMsg);
+  }
+
+  void _setAutomixLength(int seconds) {
+    automixDurationSeconds.value = seconds;
+    unawaited(
+      addOrUpdateData<int>('settings', 'automixDurationSeconds', seconds),
+    );
+    audioHandler.cancelCrossfade();
+  }
+
+  void _toggleGaplessAlbums(BuildContext context, bool value) {
+    gaplessAlbumsEnabled.value = value;
+    unawaited(addOrUpdateData<bool>('settings', 'gaplessAlbumsEnabled', value));
+    audioHandler.cancelCrossfade();
+    showToast(context, context.l10n!.settingChangedMsg);
+  }
+
+  void _toggleTransportFade(BuildContext context, bool value) {
+    transportFadeEnabled.value = value;
+    unawaited(addOrUpdateData<bool>('settings', 'transportFadeEnabled', value));
+    showToast(context, context.l10n!.settingChangedMsg);
+  }
+
+  void _setTransportFadeMs(int ms) {
+    final snapped = ((ms / 100).round() * 100).clamp(300, 3000);
+    transportFadeMs.value = snapped;
+    unawaited(addOrUpdateData<int>('settings', 'transportFadeMs', snapped));
+  }
+
+  void _toggleNoRepeatInSession(BuildContext context, bool value) {
+    noRepeatInSession.value = value;
+    unawaited(addOrUpdateData<bool>('settings', 'noRepeatInSession', value));
+    showToast(context, context.l10n!.settingChangedMsg);
+  }
+
   Widget _buildCrossfadeControls(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final l10n = context.l10n!;
 
-    return ValueListenableBuilder<bool>(
-      valueListenable: crossfadeEnabled,
-      builder: (_, enabled, __) {
-        return ValueListenableBuilder<int>(
-          valueListenable: crossfadeDurationSeconds,
-          builder: (_, durationSeconds, __) {
-            final sliderSeconds = enabled ? durationSeconds : 0;
-            final statusText = enabled
-                ? l10n.crossfadeDurationSeconds(durationSeconds)
-                : l10n.crossfadeOff;
+    return Column(
+      children: [
+        ValueListenableBuilder<bool>(
+          valueListenable: automixEnabled,
+          builder: (_, isAutomix, __) {
+            return ValueListenableBuilder<int>(
+              valueListenable: automixDurationSeconds,
+              builder: (_, autoSec, __) {
+                return Column(
+                  children: [
+                    CustomBar(
+                      l10n.automix,
+                      FluentIcons.sparkle_24_filled,
+                      description: l10n.automixDescription,
+                      onTap: () => _toggleAutomix(context, !isAutomix),
+                      trailing: Switch(
+                        value: isAutomix,
+                        onChanged: (value) => _toggleAutomix(context, value),
+                      ),
+                    ),
+                    if (isAutomix)
+                      Material(
+                        color: colorScheme.surfaceContainerLow,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                l10n.automixLength,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: [0, 4, 6, 8, 12].map((sec) {
+                                  return ChoiceChip(
+                                    selected: autoSec == sec,
+                                    label: Text(
+                                      sec == 0
+                                          ? l10n.automixAuto
+                                          : l10n.automixLengthSeconds(sec),
+                                    ),
+                                    onSelected: (_) => _setAutomixLength(sec),
+                                  );
+                                }).toList(),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ValueListenableBuilder<bool>(
+                      valueListenable: crossfadeEnabled,
+                      builder: (_, enabled, __) {
+                        return ValueListenableBuilder<int>(
+                          valueListenable: crossfadeDurationSeconds,
+                          builder: (_, durationSeconds, __) {
+                            final sliderSeconds = enabled ? durationSeconds : 0;
+                            final statusText = enabled
+                                ? l10n.crossfadeDurationSeconds(durationSeconds)
+                                : l10n.crossfadeOff;
 
-            return Column(
-              children: [
-                CustomBar(
-                  l10n.crossfade,
-                  FluentIcons.arrow_sync_circle_24_regular,
-                  description: '${l10n.crossfadeDescription} ($statusText)',
-                  onTap: () => _toggleCrossfade(context, !enabled),
-                  trailing: Switch(
-                    value: enabled,
-                    onChanged: (value) => _toggleCrossfade(context, value),
-                  ),
-                ),
-                Material(
-                  color: colorScheme.surfaceContainerLow,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              l10n.crossfadeDuration,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                            Text(
-                              statusText,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: enabled
-                                    ? colorScheme.primary
-                                    : colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Slider(
-                          value: sliderSeconds.toDouble(),
-                          min: 0,
-                          max: 12,
-                          divisions: 12,
-                          label: statusText,
-                          onChanged: (value) =>
-                              _setCrossfadeDuration(value.round()),
-                        ),
-                        if (enabled) ...[
-                          const SizedBox(height: 4),
-                          ValueListenableBuilder<CrossfadeMode>(
-                            valueListenable: crossfadeMode,
-                            builder: (_, mode, __) {
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 6,
-                                    children: CrossfadeMode.values.map((item) {
-                                      return ChoiceChip(
-                                        selected: mode == item,
-                                        label: Text(
-                                          _crossfadeModeLabel(context, item),
+                            return Column(
+                              children: [
+                                CustomBar(
+                                  l10n.crossfade,
+                                  FluentIcons.arrow_sync_circle_24_regular,
+                                  description: isAutomix
+                                      ? l10n.automixDescription
+                                      : '${l10n.crossfadeDescription} ($statusText)',
+                                  onTap: isAutomix
+                                      ? null
+                                      : () => _toggleCrossfade(
+                                          context,
+                                          !enabled,
                                         ),
-                                        onSelected: (_) {
-                                          crossfadeMode.value = item;
-                                          unawaited(
-                                            addOrUpdateData<String>(
-                                              'settings',
-                                              'crossfadeMode',
-                                              item.name,
-                                            ),
-                                          );
-                                        },
-                                      );
-                                    }).toList(),
+                                  trailing: Switch(
+                                    value: enabled,
+                                    onChanged: isAutomix
+                                        ? null
+                                        : (value) =>
+                                              _toggleCrossfade(context, value),
                                   ),
-                                  if (mode != CrossfadeMode.equalPower) ...[
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      l10n.crossfadeCurve,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w500,
-                                        color: colorScheme.onSurfaceVariant,
+                                ),
+                                if (!isAutomix)
+                                  Material(
+                                    color: colorScheme.surfaceContainerLow,
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        16,
+                                        4,
+                                        16,
+                                        12,
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Text(
+                                                l10n.crossfadeDuration,
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w500,
+                                                  color: colorScheme
+                                                      .onSurfaceVariant,
+                                                ),
+                                              ),
+                                              Text(
+                                                statusText,
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: enabled
+                                                      ? colorScheme.primary
+                                                      : colorScheme
+                                                            .onSurfaceVariant,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          Slider(
+                                            value: sliderSeconds.toDouble(),
+                                            min: 0,
+                                            max: 12,
+                                            divisions: 12,
+                                            label: statusText,
+                                            onChanged: (value) =>
+                                                _setCrossfadeDuration(
+                                                  value.round(),
+                                                ),
+                                          ),
+                                          if (enabled) ...[
+                                            const SizedBox(height: 4),
+                                            ValueListenableBuilder<
+                                              CrossfadeMode
+                                            >(
+                                              valueListenable: crossfadeMode,
+                                              builder: (_, mode, __) {
+                                                return Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Wrap(
+                                                      spacing: 8,
+                                                      runSpacing: 6,
+                                                      children: CrossfadeMode
+                                                          .values
+                                                          .map((item) {
+                                                            return ChoiceChip(
+                                                              selected:
+                                                                  mode == item,
+                                                              label: Text(
+                                                                _crossfadeModeLabel(
+                                                                  context,
+                                                                  item,
+                                                                ),
+                                                              ),
+                                                              onSelected: (_) {
+                                                                crossfadeMode
+                                                                        .value =
+                                                                    item;
+                                                                unawaited(
+                                                                  addOrUpdateData<
+                                                                    String
+                                                                  >(
+                                                                    'settings',
+                                                                    'crossfadeMode',
+                                                                    item.name,
+                                                                  ),
+                                                                );
+                                                              },
+                                                            );
+                                                          })
+                                                          .toList(),
+                                                    ),
+                                                    if (mode !=
+                                                        CrossfadeMode
+                                                            .equalPower) ...[
+                                                      const SizedBox(height: 8),
+                                                      Text(
+                                                        l10n.crossfadeCurve,
+                                                        style: TextStyle(
+                                                          fontSize: 12,
+                                                          fontWeight:
+                                                              FontWeight.w500,
+                                                          color: colorScheme
+                                                              .onSurfaceVariant,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(height: 6),
+                                                      ValueListenableBuilder<
+                                                        CrossfadeCurve
+                                                      >(
+                                                        valueListenable:
+                                                            crossfadeCurve,
+                                                        builder: (_, curve, __) {
+                                                          return Wrap(
+                                                            spacing: 8,
+                                                            runSpacing: 6,
+                                                            children:
+                                                                CrossfadeCurve
+                                                                    .values
+                                                                    .map((c) {
+                                                                      return ChoiceChip(
+                                                                        selected:
+                                                                            curve ==
+                                                                            c,
+                                                                        label: Text(
+                                                                          _crossfadeCurveLabel(
+                                                                            context,
+                                                                            c,
+                                                                          ),
+                                                                        ),
+                                                                        onSelected: (_) {
+                                                                          crossfadeCurve.value =
+                                                                              c;
+                                                                          unawaited(
+                                                                            addOrUpdateData<
+                                                                              String
+                                                                            >(
+                                                                              'settings',
+                                                                              'crossfadeCurve',
+                                                                              c.name,
+                                                                            ),
+                                                                          );
+                                                                        },
+                                                                      );
+                                                                    })
+                                                                    .toList(),
+                                                          );
+                                                        },
+                                                      ),
+                                                    ],
+                                                  ],
+                                                );
+                                              },
+                                            ),
+                                          ],
+                                        ],
                                       ),
                                     ),
-                                    const SizedBox(height: 6),
-                                    ValueListenableBuilder<CrossfadeCurve>(
-                                      valueListenable: crossfadeCurve,
-                                      builder: (_, curve, __) {
-                                        return Wrap(
-                                          spacing: 8,
-                                          runSpacing: 6,
-                                          children:
-                                              CrossfadeCurve.values.map((c) {
-                                                return ChoiceChip(
-                                                  selected: curve == c,
-                                                  label: Text(
-                                                    _crossfadeCurveLabel(
-                                                      context,
-                                                      c,
-                                                    ),
-                                                  ),
-                                                  onSelected: (_) {
-                                                    crossfadeCurve.value = c;
-                                                    unawaited(
-                                                      addOrUpdateData<String>(
-                                                        'settings',
-                                                        'crossfadeCurve',
-                                                        c.name,
-                                                      ),
-                                                    );
-                                                  },
-                                                );
-                                              }).toList(),
-                                        );
-                                      },
-                                    ),
-                                  ],
-                                ],
-                              );
-                            },
-                          ),
-                        ],
-                      ],
+                                  ),
+                                if (isAutomix || enabled)
+                                  ValueListenableBuilder<bool>(
+                                    valueListenable: gaplessAlbumsEnabled,
+                                    builder: (_, gapless, __) {
+                                      return CustomBar(
+                                        l10n.gaplessAlbums,
+                                        FluentIcons.album_24_regular,
+                                        description:
+                                            l10n.gaplessAlbumsDescription,
+                                        onTap: () => _toggleGaplessAlbums(
+                                          context,
+                                          !gapless,
+                                        ),
+                                        trailing: Switch(
+                                          value: gapless,
+                                          onChanged: (v) =>
+                                              _toggleGaplessAlbums(context, v),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                              ],
+                            );
+                          },
+                        );
+                      },
                     ),
-                  ),
-                ),
-              ],
+                    ValueListenableBuilder<bool>(
+                      valueListenable: transportFadeEnabled,
+                      builder: (_, fadeOn, __) {
+                        return ValueListenableBuilder<int>(
+                          valueListenable: transportFadeMs,
+                          builder: (_, fadeMs, __) {
+                            final secLabel = (fadeMs / 1000).toStringAsFixed(1);
+                            return Column(
+                              children: [
+                                CustomBar(
+                                  l10n.transportFade,
+                                  FluentIcons.speaker_2_24_regular,
+                                  description: l10n.transportFadeDescription,
+                                  onTap: () =>
+                                      _toggleTransportFade(context, !fadeOn),
+                                  trailing: Switch(
+                                    value: fadeOn,
+                                    onChanged: (v) =>
+                                        _toggleTransportFade(context, v),
+                                  ),
+                                ),
+                                if (fadeOn)
+                                  Material(
+                                    color: colorScheme.surfaceContainerLow,
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        16,
+                                        4,
+                                        16,
+                                        10,
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Text(
+                                                l10n.transportFadeLength,
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w500,
+                                                  color: colorScheme
+                                                      .onSurfaceVariant,
+                                                ),
+                                              ),
+                                              Text(
+                                                l10n.transportFadeLengthSeconds(
+                                                  secLabel,
+                                                ),
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: colorScheme.primary,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          Slider(
+                                            value: fadeMs.toDouble(),
+                                            min: 300,
+                                            max: 3000,
+                                            divisions: 27,
+                                            label:
+                                                l10n.transportFadeLengthSeconds(
+                                                  secLabel,
+                                                ),
+                                            onChanged: (v) =>
+                                                _setTransportFadeMs(v.round()),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ],
+                );
+              },
             );
           },
-        );
-      },
+        ),
+      ],
     );
   }
 

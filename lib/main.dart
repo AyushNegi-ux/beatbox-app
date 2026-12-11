@@ -38,6 +38,8 @@ import 'package:beatbox/services/playlist_sharing.dart';
 import 'package:beatbox/services/playlists_manager.dart';
 import 'package:beatbox/services/router_service.dart';
 import 'package:beatbox/services/settings_manager.dart';
+import 'package:beatbox/services/together/room_code.dart';
+import 'package:beatbox/services/together/together_service.dart';
 import 'package:beatbox/services/update_manager.dart';
 import 'package:beatbox/services/windows_media_controls.dart';
 import 'package:beatbox/theme/app_themes.dart';
@@ -62,6 +64,7 @@ LinuxMediaControls? linuxMediaControls;
 WindowsMediaControls? windowsMediaControls;
 StreamSubscription<String?>? sharingIntentSubscription;
 StreamSubscription<Uri?>? appLinksSubscription;
+StreamSubscription<String>? togetherNoticeSubscription;
 
 final logger = Logger();
 final appLinks = AppLinks();
@@ -373,6 +376,16 @@ Future<void> initialisation() async {
     unawaited(initializeWindowsMediaControls());
     unawaited(initializeLinuxMediaControls());
 
+    TogetherService.instance.attach(audioHandler);
+    await togetherNoticeSubscription?.cancel();
+    togetherNoticeSubscription = TogetherService.instance.notices.listen((
+      message,
+    ) {
+      try {
+        showToast(NavigationManager().context, message);
+      } catch (_) {}
+    });
+
     // Init router
     NavigationManager.instance;
 
@@ -471,7 +484,26 @@ Future<void> initializeLinuxMediaControls() async {
 }
 
 void handleIncomingLink(Uri? uri) async {
-  if (uri == null || uri.scheme != 'beatbox' || uri.host != 'playlist') return;
+  if (uri == null || uri.scheme != 'beatbox') return;
+
+  if (uri.host == 'together') {
+    final candidate = uri.pathSegments.isNotEmpty
+        ? uri.pathSegments.first
+        : uri.queryParameters['code'];
+    final code = RoomCode.parse(candidate ?? uri.toString());
+    if (code != null) {
+      unawaited(
+        NavigationManager.router.push(
+          '${NavigationManager.togetherPath}?code=${Uri.encodeComponent(code.pretty)}',
+        ),
+      );
+    } else {
+      unawaited(NavigationManager.router.push(NavigationManager.togetherPath));
+    }
+    return;
+  }
+
+  if (uri.host != 'playlist') return;
 
   if (uri.pathSegments.length < 2 || uri.pathSegments[0] != 'custom') return;
 

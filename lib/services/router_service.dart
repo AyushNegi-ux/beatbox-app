@@ -34,6 +34,7 @@ import 'package:beatbox/screens/radio_stations_page.dart';
 import 'package:beatbox/screens/search_page.dart';
 import 'package:beatbox/screens/settings_page.dart';
 import 'package:beatbox/screens/time_machine_page.dart';
+import 'package:beatbox/screens/together_page.dart';
 import 'package:beatbox/screens/user_songs_page.dart';
 import 'package:beatbox/services/playlist_download_service.dart';
 import 'package:beatbox/services/settings_manager.dart';
@@ -63,6 +64,14 @@ class NavigationManager {
             state: state,
           );
         },
+      ),
+      GoRoute(
+        path: togetherPath,
+        parentNavigatorKey: parentNavigatorKey,
+        pageBuilder: (context, state) => _pushPage(
+          child: TogetherPage(initialCode: state.uri.queryParameters['code']),
+          state: state,
+        ),
       ),
     ];
 
@@ -138,6 +147,7 @@ class NavigationManager {
   static const String settingsPath = '/settings';
   static const String searchPath = '/search';
   static const String libraryPath = '/library';
+  static const String togetherPath = '/together';
 
   /// Refresh the router configuration when offline mode changes
   static void refreshRouter() {
@@ -251,6 +261,15 @@ class NavigationManager {
                 path: 'radioStations',
                 pageBuilder: (context, state) =>
                     _pushPage(child: const RadioStationsPage(), state: state),
+              ),
+              GoRoute(
+                path: 'together',
+                pageBuilder: (context, state) => _pushPage(
+                  child: TogetherPage(
+                    initialCode: state.uri.queryParameters['code'],
+                  ),
+                  state: state,
+                ),
               ),
             ],
           ),

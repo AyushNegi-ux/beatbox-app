@@ -132,6 +132,49 @@ final equalizerEnabled = ValueNotifier<bool>(
 
 final equalizerBandGains = ValueNotifier<List<double>>(_readEqualizerGains());
 
+int _readAutomixDurationSeconds() {
+  final raw = Hive.box('settings').get('automixDurationSeconds', defaultValue: 0);
+  const allowed = [0, 4, 6, 8, 12];
+  if (raw is int && allowed.contains(raw)) return raw;
+  return 0;
+}
+
+int _readTransportFadeMs() {
+  final raw = Hive.box('settings').get('transportFadeMs', defaultValue: 600);
+  if (raw is num) return raw.round().clamp(300, 3000);
+  return 600;
+}
+
+final automixEnabled = ValueNotifier<bool>(
+  Hive.box('settings').get('automixEnabled', defaultValue: false),
+);
+
+final automixDurationSeconds = ValueNotifier<int>(
+  _readAutomixDurationSeconds(),
+);
+
+final gaplessAlbumsEnabled = ValueNotifier<bool>(
+  Hive.box('settings').get('gaplessAlbumsEnabled', defaultValue: true),
+);
+
+final transportFadeEnabled = ValueNotifier<bool>(
+  Hive.box('settings').get('transportFadeEnabled', defaultValue: true),
+);
+
+final transportFadeMs = ValueNotifier<int>(_readTransportFadeMs());
+
+final noRepeatInSession = ValueNotifier<bool>(
+  Hive.box('settings').get('noRepeatInSession', defaultValue: true),
+);
+
+final togetherAskToJoin = ValueNotifier<bool>(
+  Hive.box('settings').get('togetherAskToJoin', defaultValue: true),
+);
+
+final togetherPicksPlayNow = ValueNotifier<bool>(
+  Hive.box('settings').get('togetherPicksPlayNow', defaultValue: false),
+);
+
 Locale languageSetting = getLocaleFromLanguageCode(
   Hive.box('settings').get('languageCode', defaultValue: 'en') as String,
 );
@@ -190,7 +233,7 @@ void reloadSettingsFromStorage() {
   );
   playNextSongAutomatically.value = settings.get(
     'playNextSongAutomatically',
-    defaultValue: false,
+    defaultValue: true,
   );
   useSystemColor.value = settings.get('useSystemColor', defaultValue: true);
   usePureBlackColor.value = settings.get(
@@ -227,6 +270,29 @@ void reloadSettingsFromStorage() {
   crossfadeDurationSeconds.value = _readCrossfadeDurationSeconds();
   crossfadeMode.value = _readCrossfadeMode();
   crossfadeCurve.value = _readCrossfadeCurve();
+  automixEnabled.value = settings.get('automixEnabled', defaultValue: false);
+  automixDurationSeconds.value = _readAutomixDurationSeconds();
+  gaplessAlbumsEnabled.value = settings.get(
+    'gaplessAlbumsEnabled',
+    defaultValue: true,
+  );
+  transportFadeEnabled.value = settings.get(
+    'transportFadeEnabled',
+    defaultValue: true,
+  );
+  transportFadeMs.value = _readTransportFadeMs();
+  noRepeatInSession.value = settings.get(
+    'noRepeatInSession',
+    defaultValue: true,
+  );
+  togetherAskToJoin.value = settings.get(
+    'togetherAskToJoin',
+    defaultValue: true,
+  );
+  togetherPicksPlayNow.value = settings.get(
+    'togetherPicksPlayNow',
+    defaultValue: false,
+  );
   equalizerEnabled.value = settings.get(
     'equalizerEnabled',
     defaultValue: false,

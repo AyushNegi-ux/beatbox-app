@@ -482,5 +482,160 @@
   "useProxyDescription": "Use the proxy only when streaming fails, unnecessary use may break playback.",
   "userPlaylists": "User playlists",
   "yes": "Yes",
-  "youtubePlaylistLinkOrId": "YouTube playlist link or ID"
+  "youtubePlaylistLinkOrId": "YouTube playlist link or ID",
+  "askBeforeLettingIn": "Ask before letting people in",
+  "askBeforeLettingInDesc": "Approve new listeners before they join your room.",
+  "automix": "Automix",
+  "automixAuto": "Auto",
+  "automixDescription": "Songs melt into each other without gaps, and Automix keeps your queue moving.",
+  "automixLength": "Automix blend length",
+  "automixLengthSeconds": "{seconds} s",
+  "@automixLengthSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "close": "Close",
+  "copyCode": "Copy code",
+  "endRoom": "End room",
+  "endRoomMessage": "Everyone in the room will stop listening together.",
+  "endRoomQuestion": "End this Listen Together room?",
+  "enterValidRoomCode": "Enter a valid 12-character room code.",
+  "enterYourNameFirst": "Enter your name first.",
+  "everyoneControlsPlayback": "Everyone can control playback",
+  "everyoneControlsPlaybackDesc": "Let listeners pause, skip, seek, and play picks right away.",
+  "gaplessAlbums": "Keep albums gapless",
+  "gaplessAlbumsDescription": "Play consecutive tracks of the same album seamlessly without crossfade.",
+  "guestAddSongHint": "Use Add to queue from any song menu to send tracks to the room.",
+  "host": "Host",
+  "hostMode": "Host",
+  "hostPlayPrompt": "Play any song and everyone in the room hears it.",
+  "hostPrivateTrack": "Playing a local-only song on the host phone",
+  "joinInvitedRoomMessage": "Joining will leave your current Listen Together room.",
+  "joinInvitedRoomTitle": "Join the invited room?",
+  "joinMode": "Join",
+  "joinRoom": "Join room",
+  "leaveRoom": "Leave room",
+  "letIn": "Let in",
+  "listenTogether": "Listen together",
+  "listenTogetherHeroDescription": "Share one room code, and everyone hears the same song at the exact same second.",
+  "listenTogetherPrivacyNote": "Public relays carry only end-to-end encrypted room notes. Friends can join only with your code.",
+  "listenTogetherWithFriends": "With friends",
+  "listeners": "Listeners",
+  "noRepeatInSession": "Don't repeat songs in session",
+  "noRepeatInSessionDescription": "Skip songs already played or queued during Automix.",
+  "nothingPlayingYet": "Nothing playing yet",
+  "nothingToPaste": "Clipboard is empty",
+  "openingRoom": "Opening room...",
+  "paste": "Paste",
+  "pickingSongPlaysNow": "Picking a song plays it now",
+  "pickingSongPlaysNowDesc": "Start your picks right away when the host allows playback control.",
+  "playingInRoom": "Playing in the room",
+  "readyToJoinCode": "Ready to join {code}",
+  "@readyToJoinCode": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "reject": "Reject",
+  "roomChat": "Room chat",
+  "roomCode": "Room code",
+  "roomCodeCopied": "Room code copied",
+  "roomCodeInputHint": "Type the 12-character code or paste an invite link",
+  "roomCodeInvalidChars": "Room codes never use 0, 1, I or O",
+  "saySomething": "Say something...",
+  "shareInvite": "Share invite",
+  "shareRoomCode": "Share room code",
+  "startRoom": "Start a room",
+  "stayHere": "Stay here",
+  "togetherConnecting": "Connecting...",
+  "togetherFindingHost": "Looking for host...",
+  "togetherInStepWith": "In step with {host}",
+  "@togetherInStepWith": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "togetherLiveHost": "Live · {count} joined",
+  "@togetherLiveHost": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "togetherLostHost": "Lost touch with host. Retrying...",
+  "togetherPlayerPausedPill": "Paused for you · {host}",
+  "@togetherPlayerPausedPill": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "togetherPlayerRoomPillGuest": "With {host} · {count} listening",
+  "@togetherPlayerRoomPillGuest": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "togetherPlayerRoomPillHost": "Your room · {count} listening",
+  "@togetherPlayerRoomPillHost": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "togetherRoomEnded": "The room has ended",
+  "togetherRoomWithHost": "In {host}'s room",
+  "@togetherRoomWithHost": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "togetherWaitingForHost": "Waiting for {host} to let you in...",
+  "@togetherWaitingForHost": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "togetherYourRoomCount": "Your room · {count} in",
+  "@togetherYourRoomCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "transportFade": "Fade on pause & skip",
+  "transportFadeDescription": "Ease audio volume in and out cleanly when pausing, resuming, or skipping.",
+  "transportFadeLength": "Fade length",
+  "transportFadeLengthSeconds": "{seconds} s",
+  "@transportFadeLengthSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "waitingToJoin": "Waiting to join",
+  "you": "You",
+  "yourName": "Your name",
+  "yourNameHint": "How friends see you in the room"
 }

@@ -19,8 +19,15 @@
  *     please visit: https://github.com/AyushNegi-ux/beatbox-app
  */
 
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
+import 'package:beatbox/extensions/l10n.dart';
 import 'package:beatbox/main.dart';
+import 'package:beatbox/screens/together_page.dart';
+import 'package:beatbox/services/settings_manager.dart';
+import 'package:beatbox/services/together/together_models.dart';
+import 'package:beatbox/services/together/together_service.dart';
 import 'package:beatbox/widgets/flip_card.dart';
 import 'package:beatbox/widgets/now_playing/bottom_actions_row.dart';
 import 'package:beatbox/widgets/now_playing/now_playing_artwork.dart';
@@ -92,7 +99,17 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
     );
   }
 
+  void _openTogetherPage(BuildContext context) {
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const TogetherPage()),
+      ),
+    );
+  }
+
   Widget _buildAppBar(BuildContext context, ColorScheme colorScheme) {
+    final l10n = context.l10n!;
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Row(
@@ -108,6 +125,73 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
             ),
             onPressed: () => Navigator.pop(context),
           ),
+          Expanded(
+            child: ValueListenableBuilder<TogetherRoom?>(
+              valueListenable: TogetherService.instance.room,
+              builder: (context, room, _) {
+                if (room == null) return const SizedBox.shrink();
+                final label = room.hosting
+                    ? l10n.togetherPlayerRoomPillHost(room.members.length)
+                    : room.holding
+                    ? l10n.togetherPlayerPausedPill(
+                        room.hostName ?? l10n.host,
+                      )
+                    : room.phase == TogetherPhase.live
+                    ? l10n.togetherPlayerRoomPillGuest(
+                        room.hostName ?? l10n.host,
+                        room.members.length,
+                      )
+                    : l10n.listenTogether;
+                return Center(
+                  child: ActionChip(
+                    onPressed: () => _openTogetherPage(context),
+                    backgroundColor: colorScheme.primaryContainer,
+                    side: BorderSide.none,
+                    avatar: Icon(
+                      FluentIcons.channel_share_24_regular,
+                      size: 16,
+                      color: colorScheme.onPrimaryContainer,
+                    ),
+                    label: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colorScheme.onPrimaryContainer,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          if (!offlineMode.value)
+            ValueListenableBuilder<TogetherRoom?>(
+              valueListenable: TogetherService.instance.room,
+              builder: (context, room, _) {
+                final inRoom = room != null;
+                return IconButton(
+                  iconSize: 22,
+                  tooltip: l10n.listenTogether,
+                  icon: Icon(
+                    FluentIcons.channel_share_24_regular,
+                    color: inRoom
+                        ? colorScheme.primary
+                        : colorScheme.onSurfaceVariant,
+                  ),
+                  style: IconButton.styleFrom(
+                    backgroundColor: inRoom
+                        ? colorScheme.primary.withValues(alpha: 0.16)
+                        : colorScheme.surfaceContainerHighest,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: () => _openTogetherPage(context),
+                );
+              },
+            ),
         ],
       ),
     );

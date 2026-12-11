@@ -29,6 +29,7 @@ import 'package:beatbox/services/playlist_download_service.dart';
 import 'package:beatbox/services/playlists_manager.dart';
 import 'package:beatbox/services/router_service.dart';
 import 'package:beatbox/services/settings_manager.dart';
+import 'package:beatbox/services/together/together_service.dart';
 import 'package:beatbox/utilities/flutter_toast.dart';
 import 'package:beatbox/utilities/formatter.dart';
 import 'package:beatbox/utilities/playlist_dialogs.dart';
@@ -131,6 +132,13 @@ List<PopupMenuEntry<String>> _buildSongMenuItems({
         label: addToPlaylistText,
         colorScheme: colorScheme,
       ),
+    if (!offlineMode.value)
+      buildPopupMenuItem<String>(
+        value: 'listen_together',
+        icon: FluentIcons.channel_share_24_regular,
+        label: l10n.listenTogether,
+        colorScheme: colorScheme,
+      ),
     if (isRecentSong)
       buildPopupMenuItem<String>(
         value: 'remove_from_recents',
@@ -178,12 +186,20 @@ Future<void> _handleSongMenuAction({
 }) async {
   switch (value) {
     case 'play_next':
+      final room = TogetherService.instance.room.value;
+      if (room != null && !room.hosting) {
+        TogetherService.instance.suggestSong(song, playNow: true);
+        return;
+      }
       await audioHandler.playNext(song);
       showToast(
         context,
         context.l10n!.songAdded,
         duration: const Duration(seconds: 1),
       );
+      break;
+    case 'listen_together':
+      unawaited(context.push(NavigationManager.togetherPath));
       break;
     case 'go_to_artist':
       final artistName = song is Map
@@ -198,6 +214,11 @@ Future<void> _handleSongMenuAction({
       );
       break;
     case 'add_to_queue':
+      final room = TogetherService.instance.room.value;
+      if (room != null && !room.hosting) {
+        TogetherService.instance.suggestSong(song, playNow: false);
+        return;
+      }
       await audioHandler.addToQueue(song);
       showToast(
         context,

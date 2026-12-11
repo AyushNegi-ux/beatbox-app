@@ -19,12 +19,17 @@
  *     please visit: https://github.com/AyushNegi-ux/beatbox-app
  */
 
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:beatbox/extensions/l10n.dart';
 import 'package:beatbox/main.dart';
+import 'package:beatbox/screens/together_page.dart';
 import 'package:beatbox/services/common_services.dart';
 import 'package:beatbox/services/playlist_download_service.dart';
 import 'package:beatbox/services/settings_manager.dart';
+import 'package:beatbox/services/together/together_models.dart';
+import 'package:beatbox/services/together/together_service.dart';
 import 'package:beatbox/utilities/flutter_bottom_sheet.dart';
 import 'package:beatbox/utilities/flutter_toast.dart';
 import 'package:beatbox/utilities/mediaitem.dart';
@@ -203,6 +208,40 @@ class _BottomActionsRowState extends State<BottomActionsRow> {
                 onPressed: widget.lyricsController.flipcard,
                 tooltip: l10n.lyrics,
               ),
+            ValueListenableBuilder<TogetherRoom?>(
+              valueListenable: TogetherService.instance.room,
+              builder: (_, room, __) {
+                final isActive = room != null;
+                return IconButton(
+                  icon: Icon(
+                    FluentIcons.channel_share_24_regular,
+                    color: isActive
+                        ? colorScheme.primary
+                        : colorScheme.onSurfaceVariant,
+                  ),
+                  iconSize: responsiveIconSize,
+                  tooltip: l10n.listenTogether,
+                  style: IconButton.styleFrom(
+                    backgroundColor: isActive
+                        ? colorScheme.primary.withValues(alpha: 0.15)
+                        : Colors.transparent,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: () {
+                    unawaited(
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const TogetherPage(),
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
             _buildActionButton(
               context: context,
               icon: FluentIcons.heart_24_regular,
