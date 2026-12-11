@@ -22,7 +22,6 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:beatbox/screens/playlist_page.dart';
 import 'package:beatbox/screens/user_songs_page.dart';
-import 'package:beatbox/services/audio/crossfade_models.dart';
 import 'package:beatbox/utilities/language_utils.dart';
 import 'package:hive_ce/hive_ce.dart';
 import 'package:material_ui/material_ui.dart';
@@ -77,26 +76,6 @@ final syncedLyricsEnabled = ValueNotifier<bool>(
   Hive.box('settings').get('syncedLyricsEnabled', defaultValue: true),
 );
 
-CrossfadeMode _readCrossfadeMode() {
-  final raw = Hive.box('settings')
-      .get('crossfadeMode', defaultValue: CrossfadeMode.equalPower.name)
-      ?.toString();
-  return CrossfadeMode.values.firstWhere(
-    (m) => m.name == raw,
-    orElse: () => CrossfadeMode.equalPower,
-  );
-}
-
-CrossfadeCurve _readCrossfadeCurve() {
-  final raw = Hive.box('settings')
-      .get('crossfadeCurve', defaultValue: CrossfadeCurve.sCurve.name)
-      ?.toString();
-  return CrossfadeCurve.values.firstWhere(
-    (c) => c.name == raw,
-    orElse: () => CrossfadeCurve.sCurve,
-  );
-}
-
 int _readCrossfadeDurationSeconds() {
   final raw = Hive.box('settings').get('crossfadeDurationSeconds', defaultValue: 5);
   final value = raw is num ? raw.toInt() : 5;
@@ -110,10 +89,6 @@ final crossfadeEnabled = ValueNotifier<bool>(
 final crossfadeDurationSeconds = ValueNotifier<int>(
   _readCrossfadeDurationSeconds(),
 );
-
-final crossfadeMode = ValueNotifier<CrossfadeMode>(_readCrossfadeMode());
-
-final crossfadeCurve = ValueNotifier<CrossfadeCurve>(_readCrossfadeCurve());
 
 List<double> _readEqualizerGains() {
   final raw = Hive.box('settings')
@@ -131,41 +106,6 @@ final equalizerEnabled = ValueNotifier<bool>(
 );
 
 final equalizerBandGains = ValueNotifier<List<double>>(_readEqualizerGains());
-
-int _readAutomixDurationSeconds() {
-  final raw = Hive.box('settings').get('automixDurationSeconds', defaultValue: 0);
-  const allowed = [0, 4, 6, 8, 12];
-  if (raw is int && allowed.contains(raw)) return raw;
-  return 0;
-}
-
-int _readTransportFadeMs() {
-  final raw = Hive.box('settings').get('transportFadeMs', defaultValue: 600);
-  if (raw is num) return raw.round().clamp(300, 3000);
-  return 600;
-}
-
-final automixEnabled = ValueNotifier<bool>(
-  Hive.box('settings').get('automixEnabled', defaultValue: false),
-);
-
-final automixDurationSeconds = ValueNotifier<int>(
-  _readAutomixDurationSeconds(),
-);
-
-final gaplessAlbumsEnabled = ValueNotifier<bool>(
-  Hive.box('settings').get('gaplessAlbumsEnabled', defaultValue: true),
-);
-
-final transportFadeEnabled = ValueNotifier<bool>(
-  Hive.box('settings').get('transportFadeEnabled', defaultValue: true),
-);
-
-final transportFadeMs = ValueNotifier<int>(_readTransportFadeMs());
-
-final noRepeatInSession = ValueNotifier<bool>(
-  Hive.box('settings').get('noRepeatInSession', defaultValue: true),
-);
 
 final togetherAskToJoin = ValueNotifier<bool>(
   Hive.box('settings').get('togetherAskToJoin', defaultValue: true),
@@ -268,23 +208,6 @@ void reloadSettingsFromStorage() {
     defaultValue: false,
   );
   crossfadeDurationSeconds.value = _readCrossfadeDurationSeconds();
-  crossfadeMode.value = _readCrossfadeMode();
-  crossfadeCurve.value = _readCrossfadeCurve();
-  automixEnabled.value = settings.get('automixEnabled', defaultValue: false);
-  automixDurationSeconds.value = _readAutomixDurationSeconds();
-  gaplessAlbumsEnabled.value = settings.get(
-    'gaplessAlbumsEnabled',
-    defaultValue: true,
-  );
-  transportFadeEnabled.value = settings.get(
-    'transportFadeEnabled',
-    defaultValue: true,
-  );
-  transportFadeMs.value = _readTransportFadeMs();
-  noRepeatInSession.value = settings.get(
-    'noRepeatInSession',
-    defaultValue: true,
-  );
   togetherAskToJoin.value = settings.get(
     'togetherAskToJoin',
     defaultValue: true,
