@@ -127,6 +127,10 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   int _crossfadeEpoch = 0;
   int? _preparedNextQueueIndex;
   String? _preparedNextYtid;
+  Future<void>? _standbyStopFuture;
+  String? _crossfadePreloadFailedYtid;
+  DateTime _crossfadePreloadRetryAfter = DateTime.fromMillisecondsSinceEpoch(0);
+  int _crossfadePreloadAttempts = 0;
   Timer? _crossfadeTimer;
   Timer? _crossfadeMonitorTimer;
   DateTime _lastCrossfadeSwapAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -1198,11 +1202,19 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       _crossfadePrepared = false;
       _preparedNextQueueIndex = null;
       _preparedNextYtid = null;
-      unawaited(
-        _standbyPlayer.stop().catchError((Object _) {
-          // Best-effort cleanup of standby player.
-        }),
-      );
+      _crossfadePreloadFailedYtid = null;
+      _crossfadePreloadRetryAfter = DateTime.fromMillisecondsSinceEpoch(0);
+      _crossfadePreloadAttempts = 0;
+      final stopFuture = _standbyPlayer
+          .stop()
+          .catchError((Object _) {
+            // Best-effort cleanup of standby player.
+          })
+          .whenComplete(() {
+            _standbyStopFuture = null;
+          });
+      _standbyStopFuture = stopFuture;
+      unawaited(stopFuture);
     }
   }
 
@@ -1313,8 +1325,14 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       milliseconds: math.max(15000, fadeDuration.inMilliseconds + 8000),
     );
 
+    final preloadOnCooldown =
+        _crossfadePreloadFailedYtid == nextYtid &&
+        (_crossfadePreloadAttempts >= 3 ||
+            DateTime.now().isBefore(_crossfadePreloadRetryAfter));
+
     if (!_crossfadePrepared &&
         !_crossfadePreparing &&
+        !preloadOnCooldown &&
         remaining <= prepareThreshold) {
       unawaited(
         _prepareNextTrackForCrossfade(
@@ -1360,6 +1378,12 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
     _crossfadePreparing = true;
     try {
+      final pendingStop = _standbyStopFuture;
+      if (pendingStop != null) {
+        await pendingStop;
+      }
+      if (epoch != _crossfadeEpoch) return;
+
       final songData = cloneMap(nextSong);
       final playback = await _resolvePlaybackSource(songData);
       if (epoch != _crossfadeEpoch || playback == null) return;
@@ -1372,6 +1396,10 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       if (epoch != _crossfadeEpoch || audioSource == null) return;
 
       final standby = _standbyPlayer;
+      if (standby.processingState != ProcessingState.idle) {
+        await standby.stop().catchError((Object _) {});
+        if (epoch != _crossfadeEpoch) return;
+      }
       await standby.setLoopMode(LoopMode.off);
       final targetSpeed = audioPlayer.speed;
       if ((standby.speed - targetSpeed).abs() > 0.01) {
@@ -1394,17 +1422,29 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       _crossfadePrepared = true;
       _preparedNextQueueIndex = nextIndex;
       _preparedNextYtid = nextYtid;
+      _crossfadePreloadFailedYtid = null;
+      _crossfadePreloadAttempts = 0;
+      _crossfadePreloadRetryAfter = DateTime.fromMillisecondsSinceEpoch(0);
       logger.log('Crossfade prepared next track $nextYtid at index $nextIndex');
     } catch (e, stackTrace) {
-      logger.log(
-        'Failed to preload track for crossfade: $nextYtid',
-        error: e,
-        stackTrace: stackTrace,
-      );
       if (epoch == _crossfadeEpoch) {
+        logger.log(
+          'Failed to preload track for crossfade: $nextYtid',
+          error: e,
+          stackTrace: stackTrace,
+        );
         _crossfadePrepared = false;
         _preparedNextQueueIndex = null;
         _preparedNextYtid = null;
+        if (_crossfadePreloadFailedYtid == nextYtid) {
+          _crossfadePreloadAttempts++;
+        } else {
+          _crossfadePreloadFailedYtid = nextYtid;
+          _crossfadePreloadAttempts = 1;
+        }
+        _crossfadePreloadRetryAfter = DateTime.now().add(
+          const Duration(seconds: 4),
+        );
       }
     } finally {
       if (epoch == _crossfadeEpoch) {
