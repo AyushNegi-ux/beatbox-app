@@ -73,6 +73,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       // AudioSession interruptions & becomingNoisy are handled centrally across
       // both players so they never steal focus from each other during crossfade.
       handleInterruptions: false,
+      androidApplyAudioAttributes: false,
       handleAudioSessionActivation: false,
       audioPipeline: equalizer == null
           ? null
@@ -1484,6 +1485,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
       if (epoch != _crossfadeEpoch) return;
 
+      final startInPos = incomingPlayer.position;
       unawaited(
         incomingPlayer.play().catchError((Object e, StackTrace stackTrace) {
           logger.log(
@@ -1494,13 +1496,15 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
         }),
       );
 
-      // Briefly wait for ExoPlayer to enter playing+ready (max 700ms) while
+      // Briefly wait for ExoPlayer to begin rendering audio (max 900ms) while
       // keeping outgoing full so incoming never fades up on silence.
       final waitWatch = Stopwatch()..start();
       while (epoch == _crossfadeEpoch &&
-          waitWatch.elapsedMilliseconds < 700) {
+          waitWatch.elapsedMilliseconds < 900) {
+        final hasAdvanced = incomingPlayer.position > startInPos;
         if (incomingPlayer.playing &&
-            incomingPlayer.processingState == ProcessingState.ready) {
+            incomingPlayer.processingState == ProcessingState.ready &&
+            (hasAdvanced || waitWatch.elapsedMilliseconds >= 350)) {
           break;
         }
         await Future<void>.delayed(const Duration(milliseconds: 35));
@@ -1530,6 +1534,10 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       ) {
         if (epoch != _crossfadeEpoch) {
           timer.cancel();
+          logger.log(
+            'Crossfade interrupted at ${stopwatch.elapsedMilliseconds}ms '
+            '(inPos=${incomingPlayer.position.inMilliseconds}ms)',
+          );
           return;
         }
 
@@ -1558,6 +1566,13 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
           _crossfadePrepared = false;
           _preparedNextQueueIndex = null;
           _preparedNextYtid = null;
+
+          logger.log(
+            'Crossfade completed -> index $nextIndex (${stopwatch.elapsedMilliseconds}ms, '
+            'reason=${outEnded ? 'outEnded' : 'progress'}, '
+            'inPos=${incomingPlayer.position.inMilliseconds}ms, '
+            'state=${incomingPlayer.processingState.name})',
+          );
 
           _recordSessionSongId(outgoingSong);
           if (outgoingSong != null) {
