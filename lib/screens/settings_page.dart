@@ -194,7 +194,6 @@ class SettingsPage extends StatelessWidget {
             );
           },
         ),
-        _buildCrossfadeControls(context),
         ValueListenableBuilder<bool>(
           valueListenable: useProxy,
           builder: (_, value, __) {
@@ -862,110 +861,6 @@ class SettingsPage extends StatelessWidget {
     addOrUpdateData<bool>('settings', 'syncedLyricsEnabled', value);
     syncedLyricsEnabled.value = value;
     showToast(context, context.l10n!.settingChangedMsg);
-  }
-
-  void _toggleCrossfade(BuildContext context, bool value) {
-    unawaited(addOrUpdateData<bool>('settings', 'crossfadeEnabled', value));
-    crossfadeEnabled.value = value;
-    if (!value) {
-      audioHandler.cancelCrossfade();
-    }
-    showToast(context, context.l10n!.settingChangedMsg);
-  }
-
-  void _setCrossfadeDuration(int seconds) {
-    if (seconds <= 0) {
-      crossfadeEnabled.value = false;
-      unawaited(addOrUpdateData<bool>('settings', 'crossfadeEnabled', false));
-      audioHandler.cancelCrossfade();
-      return;
-    }
-
-    final clamped = seconds.clamp(1, 12);
-    crossfadeDurationSeconds.value = clamped;
-    crossfadeEnabled.value = true;
-    unawaited(
-      addOrUpdateData<int>('settings', 'crossfadeDurationSeconds', clamped),
-    );
-    unawaited(addOrUpdateData<bool>('settings', 'crossfadeEnabled', true));
-  }
-
-  Widget _buildCrossfadeControls(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final l10n = context.l10n!;
-
-    return ValueListenableBuilder<bool>(
-      valueListenable: crossfadeEnabled,
-      builder: (_, enabled, __) {
-        return ValueListenableBuilder<int>(
-          valueListenable: crossfadeDurationSeconds,
-          builder: (_, durationSeconds, __) {
-            final sliderSeconds = enabled ? durationSeconds : 0;
-            final statusText = enabled
-                ? l10n.crossfadeDurationSeconds(durationSeconds)
-                : l10n.crossfadeOff;
-
-            return Column(
-              children: [
-                CustomBar(
-                  l10n.crossfade,
-                  FluentIcons.arrow_sync_circle_24_regular,
-                  description: '${l10n.crossfadeDescription} ($statusText)',
-                  onTap: () => _toggleCrossfade(context, !enabled),
-                  trailing: Switch(
-                    value: enabled,
-                    onChanged: (value) => _toggleCrossfade(context, value),
-                  ),
-                ),
-                Material(
-                  color: colorScheme.surfaceContainerLow,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              l10n.crossfadeDuration,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                            Text(
-                              statusText,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: enabled
-                                    ? colorScheme.primary
-                                    : colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Slider(
-                          value: sliderSeconds.toDouble(),
-                          min: 0,
-                          max: 12,
-                          divisions: 12,
-                          label: statusText,
-                          onChanged: (value) =>
-                              _setCrossfadeDuration(value.round()),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
   }
 
   Future<void> _toggleWrapped(BuildContext context, bool value) async {

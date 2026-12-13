@@ -76,20 +76,6 @@ final syncedLyricsEnabled = ValueNotifier<bool>(
   Hive.box('settings').get('syncedLyricsEnabled', defaultValue: true),
 );
 
-int _readCrossfadeDurationSeconds() {
-  final raw = Hive.box('settings').get('crossfadeDurationSeconds', defaultValue: 5);
-  final value = raw is num ? raw.toInt() : 5;
-  return value.clamp(1, 12);
-}
-
-final crossfadeEnabled = ValueNotifier<bool>(
-  Hive.box('settings').get('crossfadeEnabled', defaultValue: false),
-);
-
-final crossfadeDurationSeconds = ValueNotifier<int>(
-  _readCrossfadeDurationSeconds(),
-);
-
 List<double> _readEqualizerGains() {
   final raw = Hive.box('settings')
       .get('equalizerBandGains', defaultValue: const <dynamic>[]);
@@ -203,11 +189,6 @@ void reloadSettingsFromStorage() {
     'syncedLyricsEnabled',
     defaultValue: true,
   );
-  crossfadeEnabled.value = settings.get(
-    'crossfadeEnabled',
-    defaultValue: false,
-  );
-  crossfadeDurationSeconds.value = _readCrossfadeDurationSeconds();
   togetherAskToJoin.value = settings.get(
     'togetherAskToJoin',
     defaultValue: true,
