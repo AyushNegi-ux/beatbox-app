@@ -62,6 +62,19 @@
   "copyLogsSuccess": "Logs copied successfully",
   "create": "Create",
   "createFolder": "Create folder",
+  "crossfade": "Crossfade",
+  "crossfadeCurve": "Transition curve",
+  "crossfadeCurveEqualPower": "Equal power",
+  "crossfadeCurveExp": "Exponential",
+  "crossfadeCurveLinear": "Linear",
+  "crossfadeCurveLog": "Logarithmic",
+  "crossfadeCurveSCurve": "Smooth S-curve",
+  "crossfadeDescription": "Smoothly fade out the current song as the next track starts.",
+  "crossfadeDuration": "Crossfade duration",
+  "crossfadeDurationSeconds": "{seconds}s",
+  "crossfadeModeFadeInOut": "Fade out, then in",
+  "crossfadeModeOverlap": "Overlap",
+  "crossfadeOff": "Off",
   "custom": "Custom",
   "customPlaylistImgUrl": "Custom playlist image URL",
   "customPlaylistName": "Custom playlist name",
@@ -441,6 +454,13 @@
       }
     }
   },
+  "@crossfadeDurationSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "syncedLyrics": "Synced lyrics",
   "syncedLyricsDescription": "Highlight the current line and scroll along with the song when timed lyrics are available.",
   "switchLyrics": "Switch lyrics",
@@ -486,6 +506,8 @@
   "enterYourNameFirst": "Enter your name first.",
   "everyoneControlsPlayback": "Everyone can control playback",
   "everyoneControlsPlaybackDesc": "Let listeners pause, skip, seek, and play picks right away.",
+  "gaplessAlbums": "Keep albums gapless",
+  "gaplessAlbumsDescription": "Play consecutive tracks of the same album seamlessly without crossfade.",
   "guestAddSongHint": "Use Add to queue from any song menu to send tracks to the room.",
   "host": "Host",
   "hostMode": "Host",
