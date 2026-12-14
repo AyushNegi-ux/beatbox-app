@@ -19,13 +19,16 @@
  *     please visit: https://github.com/AyushNegi-ux/beatbox-app
  */
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:beatbox/main.dart';
 import 'package:beatbox/models/position_data.dart';
 import 'package:beatbox/screens/now_playing_page.dart';
+import 'package:beatbox/widgets/frosted_glass.dart';
 import 'package:beatbox/widgets/marquee.dart';
+import 'package:beatbox/widgets/player/ambient_lights.dart';
 import 'package:beatbox/widgets/song_artwork.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -48,9 +51,9 @@ class MiniPlayer extends StatelessWidget {
   const MiniPlayer({super.key});
 
   static const double playerHeight = 72;
-  static const double _borderRadius = 20;
+  static const double _borderRadius = 24;
   static const double _artworkSize = 52;
-  static const double _artworkRadius = 14;
+  static const double _artworkRadius = 15;
 
   @override
   Widget build(BuildContext context) {
@@ -102,6 +105,37 @@ class _MiniPlayerBodyState extends State<_MiniPlayerBody> {
   static const double _swipeUpVelocity = -300;
 
   bool _pressed = false;
+  Color? _accentTint;
+  String? _paletteKey;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncAccentTint();
+  }
+
+  @override
+  void didUpdateWidget(_MiniPlayerBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.metadata.artUri != widget.metadata.artUri) {
+      _syncAccentTint();
+    }
+  }
+
+  void _syncAccentTint() {
+    final brightness = Theme.of(context).colorScheme.brightness;
+    final key = '${widget.metadata.artUri}_$brightness';
+    if (_paletteKey == key) return;
+    _paletteKey = key;
+    unawaited(
+      extractArtworkPalette(widget.metadata, brightness).then((colors) {
+        if (!mounted || _paletteKey != key || colors == null || colors.isEmpty) {
+          return;
+        }
+        setState(() => _accentTint = colors.first);
+      }),
+    );
+  }
 
   void _setPressed(bool value) {
     if (_pressed != value) setState(() => _pressed = value);
@@ -110,17 +144,25 @@ class _MiniPlayerBodyState extends State<_MiniPlayerBody> {
   void _openNowPlaying() {
     Navigator.of(context).push(
       PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 360),
+        reverseTransitionDuration: const Duration(milliseconds: 280),
         pageBuilder: (_, _, _) => const NowPlayingPage(),
-        reverseTransitionDuration: const Duration(milliseconds: 250),
-        transitionsBuilder: (_, animation, _, child) => SlideTransition(
-          position: animation.drive(
-            Tween(
-              begin: const Offset(0, 1),
-              end: Offset.zero,
-            ).chain(CurveTween(curve: Curves.easeInOut)),
-          ),
-          child: child,
-        ),
+        transitionsBuilder: (_, animation, _, child) {
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+            reverseCurve: Curves.easeInCubic,
+          );
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: curved.drive(
+                Tween(begin: const Offset(0, 0.14), end: Offset.zero),
+              ),
+              child: child,
+            ),
+          );
+        },
       ),
     );
   }
@@ -132,7 +174,13 @@ class _MiniPlayerBodyState extends State<_MiniPlayerBody> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = colorScheme.brightness == Brightness.dark;
     final metadata = widget.metadata;
+    final blendedTint = Color.lerp(
+      colorScheme.surfaceContainerHigh,
+      _accentTint ?? colorScheme.primary,
+      isDark ? 0.18 : 0.10,
+    )!.withValues(alpha: isDark ? 0.56 : 0.78);
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -142,51 +190,56 @@ class _MiniPlayerBodyState extends State<_MiniPlayerBody> {
       onTap: _openNowPlaying,
       onVerticalDragEnd: _onVerticalDragEnd,
       child: AnimatedScale(
-        scale: _pressed ? 0.98 : 1,
-        duration: const Duration(milliseconds: 100),
-        curve: Curves.easeInOut,
-        child: Container(
-          height: MiniPlayer.playerHeight,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(MiniPlayer._borderRadius),
-            boxShadow: [
-              BoxShadow(
-                color: colorScheme.shadow.withValues(alpha: 0.08),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Row(
-            children: [
-              _Artwork(metadata: metadata),
-              Expanded(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 300),
-                  switchInCurve: Curves.easeIn,
-                  switchOutCurve: Curves.easeOut,
-                  layoutBuilder: (current, previous) => Stack(
-                    alignment: Alignment.centerLeft,
-                    children: [...previous, if (current != null) current],
+        scale: _pressed ? 0.97 : 1,
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOutBack,
+        child: FrostedSurface(
+          borderRadius: MiniPlayer._borderRadius,
+          blurSigma: 24,
+          tint: blendedTint,
+          child: SizedBox(
+            height: MiniPlayer.playerHeight,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                children: [
+                  _Artwork(metadata: metadata),
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 300),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      layoutBuilder: (current, previous) => Stack(
+                        alignment: Alignment.centerLeft,
+                        children: [...previous, if (current != null) current],
+                      ),
+                      transitionBuilder: (child, animation) => FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: animation.drive(
+                            Tween(
+                              begin: const Offset(0.08, 0),
+                              end: Offset.zero,
+                            ),
+                          ),
+                          child: child,
+                        ),
+                      ),
+                      child: _Metadata(
+                        key: ValueKey(metadata.id),
+                        title: metadata.title,
+                        artist: metadata.artist,
+                      ),
+                    ),
                   ),
-                  transitionBuilder: (child, animation) =>
-                      FadeTransition(opacity: animation, child: child),
-                  child: _Metadata(
-                    key: ValueKey(metadata.id),
-                    title: metadata.title,
-                    artist: metadata.artist,
+                  _Controls(
+                    playbackState: widget.playbackState,
+                    fallbackDuration: metadata.duration,
+                    hasNext: widget.hasNext,
                   ),
-                ),
+                ],
               ),
-              _Controls(
-                playbackState: widget.playbackState,
-                fallbackDuration: metadata.duration,
-                hasNext: widget.hasNext,
-              ),
-            ],
+            ),
           ),
         ),
       ),

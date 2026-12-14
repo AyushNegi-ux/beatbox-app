@@ -34,6 +34,7 @@ import 'package:beatbox/utilities/flutter_bottom_sheet.dart';
 import 'package:beatbox/utilities/flutter_toast.dart';
 import 'package:beatbox/utilities/mediaitem.dart';
 import 'package:beatbox/utilities/playlist_dialogs.dart';
+import 'package:beatbox/widgets/frosted_glass.dart';
 import 'package:beatbox/widgets/queue_list_view.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -281,12 +282,10 @@ class _BottomActionsRowState extends State<BottomActionsRow> {
           ],
         ];
 
-        return Container(
+        return FrostedSurface(
+          borderRadius: 24,
+          blurSigma: 20,
           padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(20),
-          ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: actions,

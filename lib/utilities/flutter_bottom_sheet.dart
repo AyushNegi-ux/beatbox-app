@@ -19,6 +19,7 @@
  *     please visit: https://github.com/AyushNegi-ux/beatbox-app
  */
 
+import 'package:beatbox/widgets/frosted_glass.dart';
 import 'package:material_ui/material_ui.dart';
 
 PersistentBottomSheetController? _currentBottomSheetController;
@@ -32,14 +33,13 @@ PersistentBottomSheetController? showCustomBottomSheet(
 
   final controller = showBottomSheet(
     enableDrag: true,
+    backgroundColor: Colors.transparent,
     context: context,
-    builder: (context) => Container(
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(24),
-          topRight: Radius.circular(24),
-        ),
+    builder: (context) => FrostedSurface(
+      borderRadius: 28,
+      blurSigma: 26,
+      tint: colorScheme.surfaceContainerLow.withValues(
+        alpha: colorScheme.brightness == Brightness.dark ? 0.68 : 0.84,
       ),
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Column(

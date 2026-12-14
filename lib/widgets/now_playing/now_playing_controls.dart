@@ -324,6 +324,9 @@ class PlayerControlButtons extends StatelessWidget {
     return ValueListenableBuilder<bool>(
       valueListenable: shuffleNotifier,
       builder: (_, value, __) {
+        final backgroundTint = value
+            ? colorScheme.primary
+            : colorScheme.surfaceContainerHighest.withValues(alpha: 0.62);
         return IconButton(
           icon: Icon(
             value
@@ -336,11 +339,9 @@ class PlayerControlButtons extends StatelessWidget {
           constraints: buttonConstraints,
           padding: buttonPadding,
           style: IconButton.styleFrom(
-            backgroundColor: value
-                ? colorScheme.primary
-                : colorScheme.surfaceContainerHighest,
+            backgroundColor: backgroundTint,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(14),
             ),
           ),
           onPressed: () {
@@ -389,9 +390,9 @@ class PlayerControlButtons extends StatelessWidget {
               style: IconButton.styleFrom(
                 backgroundColor: isActive
                     ? colorScheme.primary
-                    : colorScheme.surfaceContainerHighest,
+                    : colorScheme.surfaceContainerHighest.withValues(alpha: 0.62),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                 ),
               ),
               onPressed: () {
@@ -531,8 +532,12 @@ class _PlaybackControlButton extends StatelessWidget {
       iconSize: controlIconSize * 0.65,
       onPressed: isEnabled ? onPressed : null,
       style: IconButton.styleFrom(
-        backgroundColor: colorScheme.surfaceContainerHighest,
-        disabledBackgroundColor: colorScheme.surfaceContainerHighest,
+        backgroundColor: colorScheme.surfaceContainerHighest.withValues(
+          alpha: 0.62,
+        ),
+        disabledBackgroundColor: colorScheme.surfaceContainerHighest.withValues(
+          alpha: 0.35,
+        ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         padding: buttonPadding,
         minimumSize: Size(minButtonSize, minButtonSize),

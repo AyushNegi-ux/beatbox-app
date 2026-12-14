@@ -637,5 +637,22 @@
   "waitingToJoin": "Waiting to join",
   "you": "You",
   "yourName": "Your name",
-  "yourNameHint": "How friends see you in the room"
+  "yourNameHint": "How friends see you in the room",
+  "frostedGlass": "Frosted glass UI",
+  "frostedGlassDescription": "Transparent blurred chrome for the floating dock, mini-player, and player controls.",
+  "playerAnimations": "Living artwork & animations",
+  "playerAnimationsDescription": "Drifting ambient lights, living artwork motion, and animated cover transitions.",
+  "playerDesign": "Player design",
+  "playerDesignDescription": "Choose how the Now Playing centerpiece looks and moves.",
+  "playerDesignModern": "Frosted Modern",
+  "playerDesignVinyl": "Vinyl",
+  "playerDesignCassette": "Cassette",
+  "playerDesignHalo": "Halo",
+  "playerDesignPolaroid": "Polaroid",
+  "skipSilence": "Skip silence",
+  "skipSilenceDescription": "Automatically trim silent gaps longer than a second.",
+  "pauseAtZeroVolume": "Pause at zero volume",
+  "pauseAtZeroVolumeDescription": "Pause when playback volume hits zero and resume when raised.",
+  "resumeOnConnect": "Resume on headphones connect",
+  "resumeOnConnectDescription": "Resume music when wired or Bluetooth audio devices connect."
 }

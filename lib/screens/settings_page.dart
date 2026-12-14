@@ -167,6 +167,45 @@ class SettingsPage extends StatelessWidget {
         ),
 
         ValueListenableBuilder<bool>(
+          valueListenable: frostedGlassEnabled,
+          builder: (_, value, __) {
+            return CustomBar(
+              context.l10n!.frostedGlass,
+              FluentIcons.sparkle_24_regular,
+              description: context.l10n!.frostedGlassDescription,
+              trailing: Switch(
+                value: value,
+                onChanged: (value) => _toggleFrostedGlass(context, value),
+              ),
+            );
+          },
+        ),
+        ValueListenableBuilder<bool>(
+          valueListenable: playerAnimationsEnabled,
+          builder: (_, value, __) {
+            return CustomBar(
+              context.l10n!.playerAnimations,
+              FluentIcons.play_circle_24_filled,
+              description: context.l10n!.playerAnimationsDescription,
+              trailing: Switch(
+                value: value,
+                onChanged: (value) => _togglePlayerAnimations(context, value),
+              ),
+            );
+          },
+        ),
+        ValueListenableBuilder<PlayerDesignStyle>(
+          valueListenable: playerDesignStyle,
+          builder: (_, style, __) {
+            return CustomBar(
+              context.l10n!.playerDesign,
+              FluentIcons.design_ideas_24_regular,
+              description: _playerDesignLabel(context, style),
+              onTap: () => _showPlayerDesignPicker(context),
+            );
+          },
+        ),
+        ValueListenableBuilder<bool>(
           valueListenable: showAudioQualityBadge,
           builder: (_, value, __) {
             return CustomBar(
@@ -195,6 +234,64 @@ class SettingsPage extends StatelessWidget {
           },
         ),
         _buildCrossfadeControls(context),
+        if (isAndroidPlatform)
+          ValueListenableBuilder<bool>(
+            valueListenable: skipSilenceEnabled,
+            builder: (_, value, __) {
+              return CustomBar(
+                context.l10n!.skipSilence,
+                FluentIcons.cut_24_regular,
+                description: context.l10n!.skipSilenceDescription,
+                trailing: Switch(
+                  value: value,
+                  onChanged: (value) => _toggleSkipSilence(context, value),
+                ),
+              );
+            },
+          ),
+        ValueListenableBuilder<bool>(
+          valueListenable: noRepeatInSession,
+          builder: (_, value, __) {
+            return CustomBar(
+              context.l10n!.noRepeatInSession,
+              FluentIcons.history_24_regular,
+              description: context.l10n!.noRepeatInSessionDescription,
+              trailing: Switch(
+                value: value,
+                onChanged: (value) => _toggleNoRepeatInSession(context, value),
+              ),
+            );
+          },
+        ),
+        ValueListenableBuilder<bool>(
+          valueListenable: pauseAtZeroVolume,
+          builder: (_, value, __) {
+            return CustomBar(
+              context.l10n!.pauseAtZeroVolume,
+              FluentIcons.speaker_1_24_regular,
+              description: context.l10n!.pauseAtZeroVolumeDescription,
+              trailing: Switch(
+                value: value,
+                onChanged: (value) => _togglePauseAtZeroVolume(context, value),
+              ),
+            );
+          },
+        ),
+        if (isMobilePlatform)
+          ValueListenableBuilder<bool>(
+            valueListenable: resumeOnConnect,
+            builder: (_, value, __) {
+              return CustomBar(
+                context.l10n!.resumeOnConnect,
+                FluentIcons.headphones_20_filled,
+                description: context.l10n!.resumeOnConnectDescription,
+                trailing: Switch(
+                  value: value,
+                  onChanged: (value) => _toggleResumeOnConnect(context, value),
+                ),
+              );
+            },
+          ),
         ValueListenableBuilder<bool>(
           valueListenable: useProxy,
           builder: (_, value, __) {
@@ -966,6 +1063,110 @@ class SettingsPage extends StatelessWidget {
         );
       },
     );
+  }
+
+  void _toggleFrostedGlass(BuildContext context, bool value) {
+    unawaited(addOrUpdateData<bool>('settings', 'frostedGlassEnabled', value));
+    frostedGlassEnabled.value = value;
+    showToast(context, context.l10n!.settingChangedMsg);
+  }
+
+  void _togglePlayerAnimations(BuildContext context, bool value) {
+    unawaited(
+      addOrUpdateData<bool>('settings', 'playerAnimationsEnabled', value),
+    );
+    playerAnimationsEnabled.value = value;
+    showToast(context, context.l10n!.settingChangedMsg);
+  }
+
+  String _playerDesignLabel(BuildContext context, PlayerDesignStyle style) {
+    final l10n = context.l10n!;
+    return switch (style) {
+      PlayerDesignStyle.modern => l10n.playerDesignModern,
+      PlayerDesignStyle.vinyl => l10n.playerDesignVinyl,
+      PlayerDesignStyle.cassette => l10n.playerDesignCassette,
+      PlayerDesignStyle.halo => l10n.playerDesignHalo,
+      PlayerDesignStyle.polaroid => l10n.playerDesignPolaroid,
+    };
+  }
+
+  void _showPlayerDesignPicker(BuildContext context) {
+    final styles = PlayerDesignStyle.values;
+    const styleIcons = [
+      FluentIcons.sparkle_24_regular,
+      FluentIcons.cd_16_regular,
+      FluentIcons.tape_24_regular,
+      FluentIcons.radio_button_24_regular,
+      FluentIcons.image_24_regular,
+    ];
+
+    Widget buildStyleBar(int index) {
+      final style = styles[index];
+      final label = _playerDesignLabel(context, style);
+      return BottomSheetBar(
+        label,
+        () {
+          playerDesignStyle.value = style;
+          unawaited(
+            addOrUpdateData<String>('settings', 'playerDesignStyle', style.name),
+          );
+          showToast(context, context.l10n!.settingChangedMsg);
+          _closePicker(context);
+        },
+        playerDesignStyle.value == style,
+        icon: styleIcons[index],
+      );
+    }
+
+    if (isDesktopPlatform) {
+      _showPickerDialog(
+        context,
+        title: context.l10n!.playerDesign,
+        height: 360,
+        content: ListView.builder(
+          padding: commonListViewBottomPadding,
+          itemCount: styles.length,
+          itemBuilder: (_, index) => buildStyleBar(index),
+        ),
+      );
+      return;
+    }
+
+    showCustomBottomSheet(
+      context,
+      ListView.builder(
+        shrinkWrap: true,
+        physics: const BouncingScrollPhysics(),
+        padding: commonListViewBottomPadding,
+        itemCount: styles.length,
+        itemBuilder: (_, index) => buildStyleBar(index),
+      ),
+    );
+  }
+
+  void _toggleSkipSilence(BuildContext context, bool value) {
+    unawaited(addOrUpdateData<bool>('settings', 'skipSilenceEnabled', value));
+    skipSilenceEnabled.value = value;
+    unawaited(audioHandler.setSkipSilence(value));
+    showToast(context, context.l10n!.settingChangedMsg);
+  }
+
+  void _toggleNoRepeatInSession(BuildContext context, bool value) {
+    unawaited(addOrUpdateData<bool>('settings', 'noRepeatInSession', value));
+    noRepeatInSession.value = value;
+    showToast(context, context.l10n!.settingChangedMsg);
+  }
+
+  void _togglePauseAtZeroVolume(BuildContext context, bool value) {
+    unawaited(addOrUpdateData<bool>('settings', 'pauseAtZeroVolume', value));
+    pauseAtZeroVolume.value = value;
+    showToast(context, context.l10n!.settingChangedMsg);
+  }
+
+  void _toggleResumeOnConnect(BuildContext context, bool value) {
+    unawaited(addOrUpdateData<bool>('settings', 'resumeOnConnect', value));
+    resumeOnConnect.value = value;
+    showToast(context, context.l10n!.settingChangedMsg);
   }
 
   Future<void> _toggleWrapped(BuildContext context, bool value) async {

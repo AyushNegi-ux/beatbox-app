@@ -22,6 +22,7 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:beatbox/extensions/l10n.dart';
 import 'package:beatbox/main.dart';
+import 'package:beatbox/widgets/frosted_glass.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -78,19 +79,53 @@ Widget buildPlaybackIconButton(
         semanticLabel = isPlaying ? context.l10n!.pause : context.l10n!.play;
       }
 
-      return RawMaterialButton(
-        elevation: 0,
-        onPressed: onPressed,
-        fillColor: backgroundColor,
-        splashColor: Colors.transparent,
-        padding: padding ?? EdgeInsets.all(iconSize * 0.35),
-        shape: const CircleBorder(),
-        constraints: BoxConstraints.tightFor(
-          width: iconSize * 2,
-          height: iconSize * 2,
+      final pillWidth = isPlaying ? iconSize * 2.35 : iconSize * 2;
+      final pillHeight = iconSize * 2;
+
+      return FrostedPress(
+        onTap: onPressed,
+        pressedScale: 0.94,
+        child: Semantics(
+          label: semanticLabel,
+          button: true,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutBack,
+            width: pillWidth,
+            height: pillHeight,
+            padding: padding ?? EdgeInsets.all(iconSize * 0.35),
+            decoration: BoxDecoration(
+              color: backgroundColor,
+              borderRadius: BorderRadius.circular(
+                isPlaying ? 26 : pillHeight / 2,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: backgroundColor.withValues(
+                    alpha: isPlaying ? 0.36 : 0.20,
+                  ),
+                  blurRadius: isPlaying ? 18 : 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Center(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) => ScaleTransition(
+                  scale: animation,
+                  child: FadeTransition(opacity: animation, child: child),
+                ),
+                child: KeyedSubtree(
+                  key: ValueKey('${processingState?.name}_$isPlaying'),
+                  child: iconWidget,
+                ),
+              ),
+            ),
+          ),
         ),
-        materialTapTargetSize: MaterialTapTargetSize.padded,
-        child: Semantics(label: semanticLabel, button: true, child: iconWidget),
       );
     },
   );

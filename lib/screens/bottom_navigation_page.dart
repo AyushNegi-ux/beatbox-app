@@ -25,6 +25,7 @@ import 'package:beatbox/main.dart';
 import 'package:beatbox/services/settings_manager.dart';
 import 'package:beatbox/utilities/flutter_bottom_sheet.dart'
     show closeCurrentBottomSheet;
+import 'package:beatbox/widgets/frosted_glass.dart';
 import 'package:beatbox/widgets/mini_player.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/scheduler.dart';
@@ -83,6 +84,7 @@ class _BottomNavigationPageState extends State<BottomNavigationPage> {
 
               return Scaffold(
                 body: SafeArea(
+                  bottom: isLargeScreen,
                   child: Row(
                     children: [
                       if (isLargeScreen)
@@ -108,10 +110,16 @@ class _BottomNavigationPageState extends State<BottomNavigationPage> {
                           builder: (context, snapshot) {
                             final mediaQuery = MediaQuery.of(context);
                             final isMiniPlayerVisible = snapshot.data ?? false;
-                            final bottomPadding = !isMiniPlayerVisible
-                                ? mediaQuery.padding.bottom
-                                : mediaQuery.padding.bottom +
-                                      miniPlayerTotalHeight;
+                            final navDockSpace = isLargeScreen ? 0 : 78;
+                            final bottomPadding =
+                                mediaQuery.padding.bottom +
+                                navDockSpace +
+                                (isMiniPlayerVisible
+                                    ? miniPlayerTotalHeight
+                                    : 0);
+                            final miniPlayerBottom = isLargeScreen
+                                ? mediaQuery.padding.bottom + 8
+                                : mediaQuery.padding.bottom + 82;
 
                             return Stack(
                               alignment: Alignment.bottomCenter,
@@ -124,13 +132,30 @@ class _BottomNavigationPageState extends State<BottomNavigationPage> {
                                   ),
                                   child: widget.child,
                                 ),
-                                const Padding(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 8,
-                                  ),
-                                  child: MiniPlayer(),
+                                Positioned(
+                                  left: 10,
+                                  right: 10,
+                                  bottom: miniPlayerBottom,
+                                  child: const MiniPlayer(),
                                 ),
+                                if (!isLargeScreen)
+                                  Positioned(
+                                    left: 14,
+                                    right: 14,
+                                    bottom: mediaQuery.padding.bottom + 10,
+                                    child: _FloatingFrostedNavDock(
+                                      items: items,
+                                      selectedIndex: _getCurrentIndex(
+                                        items,
+                                        isOfflineMode,
+                                      ),
+                                      showLabels:
+                                          languageSetting ==
+                                          const Locale('en', ''),
+                                      onSelected: (index) =>
+                                          _onTabTapped(index, items),
+                                    ),
+                                  ),
                               ],
                             );
                           },
@@ -139,26 +164,6 @@ class _BottomNavigationPageState extends State<BottomNavigationPage> {
                     ],
                   ),
                 ),
-                bottomNavigationBar: !isLargeScreen
-                    ? NavigationBar(
-                        selectedIndex: _getCurrentIndex(items, isOfflineMode),
-                        labelBehavior: languageSetting == const Locale('en', '')
-                            ? NavigationDestinationLabelBehavior
-                                  .onlyShowSelected
-                            : NavigationDestinationLabelBehavior.alwaysHide,
-                        onDestinationSelected: (index) =>
-                            _onTabTapped(index, items),
-                        destinations: items
-                            .map(
-                              (item) => NavigationDestination(
-                                icon: Icon(item.icon),
-                                selectedIcon: Icon(item.selectedIcon),
-                                label: item.label,
-                              ),
-                            )
-                            .toList(),
-                      )
-                    : null,
               );
             },
           );
@@ -256,6 +261,119 @@ class _BottomNavigationPageState extends State<BottomNavigationPage> {
 
     // Final fallback: return the first tab to keep UI in a valid state.
     return 0;
+  }
+}
+
+class _FloatingFrostedNavDock extends StatelessWidget {
+  const _FloatingFrostedNavDock({
+    required this.items,
+    required this.selectedIndex,
+    required this.showLabels,
+    required this.onSelected,
+  });
+
+  final List<_NavigationItem> items;
+  final int selectedIndex;
+  final bool showLabels;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isDark = colorScheme.brightness == Brightness.dark;
+
+    return FrostedSurface(
+      borderRadius: 32,
+      blurSigma: 26,
+      tint: colorScheme.surfaceContainerHigh.withValues(
+        alpha: isDark ? 0.56 : 0.78,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      child: SizedBox(
+        height: 52,
+        child: Row(
+          children: [
+            for (var i = 0; i < items.length; i++)
+              Expanded(
+                child: _NavDockItem(
+                  item: items[i],
+                  isSelected: i == selectedIndex,
+                  showLabel: showLabels,
+                  onTap: () => onSelected(i),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NavDockItem extends StatelessWidget {
+  const _NavDockItem({
+    required this.item,
+    required this.isSelected,
+    required this.showLabel,
+    required this.onTap,
+  });
+
+  final _NavigationItem item;
+  final bool isSelected;
+  final bool showLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return FrostedPress(
+      onTap: onTap,
+      pressedScale: 0.94,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+        height: 48,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? colorScheme.primary.withValues(alpha: 0.18)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(24),
+          border: isSelected
+              ? Border.all(
+                  color: colorScheme.primary.withValues(alpha: 0.30),
+                )
+              : null,
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              isSelected ? item.selectedIcon : item.icon,
+              size: 22,
+              color: isSelected
+                  ? colorScheme.primary
+                  : colorScheme.onSurfaceVariant,
+            ),
+            if (isSelected && showLabel) ...[
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  item.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: colorScheme.primary,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 }
 

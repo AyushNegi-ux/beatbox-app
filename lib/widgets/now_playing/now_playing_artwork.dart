@@ -23,13 +23,16 @@ import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:beatbox/extensions/l10n.dart';
+import 'package:beatbox/main.dart';
 import 'package:beatbox/services/common_services.dart';
 import 'package:beatbox/services/lyrics/lyrics_models.dart';
 import 'package:beatbox/services/settings_manager.dart';
 import 'package:beatbox/utilities/async_loader.dart';
 import 'package:beatbox/widgets/flip_card.dart';
+import 'package:beatbox/widgets/frosted_glass.dart';
 import 'package:beatbox/widgets/now_playing/lyrics_picker_sheet.dart';
 import 'package:beatbox/widgets/now_playing/synced_lyrics_view.dart';
+import 'package:beatbox/widgets/player/player_designs.dart';
 import 'package:beatbox/widgets/song_artwork.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -63,60 +66,135 @@ class NowPlayingArtwork extends StatelessWidget {
         : screenWidth * 0.65;
 
     const borderRadius = 24.0;
+    final mediaKey = metadata.extras?['ytid']?.toString() ?? metadata.id;
 
-    return FlipCard(
-      rotateSide: RotateSide.right,
-      onTapFlipping:
-          !offlineMode.value && !(metadata.extras?['isLive'] ?? false),
-      controller: lyricsController,
-      frontWidget: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(borderRadius),
-          boxShadow: [
-            BoxShadow(
-              color: colorScheme.shadow.withValues(alpha: 0.15),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
-              spreadRadius: 2,
-            ),
-          ],
-        ),
-        child: Stack(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(borderRadius),
-              child: SongArtworkWidget(
-                metadata: metadata,
-                size: imageSize,
-                errorWidgetIconSize: size.width / 8,
-                borderRadius: borderRadius,
-              ),
-            ),
-            Positioned(
-              right: 10,
-              bottom: 10,
-              child: _AudioQualityBadge(metadata: metadata),
-            ),
-          ],
-        ),
-      ),
-      backWidget: Container(
-        width: imageSize,
-        height: imageSize,
-        decoration: BoxDecoration(
-          color: colorScheme.secondaryContainer,
-          borderRadius: BorderRadius.circular(borderRadius),
-          boxShadow: [
-            BoxShadow(
-              color: colorScheme.shadow.withValues(alpha: 0.15),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
-              spreadRadius: 2,
-            ),
-          ],
-        ),
-        child: _LyricsView(metadata: metadata),
-      ),
+    return ValueListenableBuilder<PlayerDesignStyle>(
+      valueListenable: playerDesignStyle,
+      builder: (context, design, _) {
+        return ValueListenableBuilder<bool>(
+          valueListenable: playerAnimationsEnabled,
+          builder: (context, animate, _) {
+            return StreamBuilder<PlaybackState>(
+              stream: audioHandler.playbackStateStream,
+              initialData: audioHandler.playbackState.valueOrNull,
+              builder: (context, playbackSnapshot) {
+                final isPlaying = playbackSnapshot.data?.playing ?? false;
+                final queueIndex = playbackSnapshot.data?.queueIndex ?? 0;
+
+                final coverWidget = switch (design) {
+                  PlayerDesignStyle.modern => DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(borderRadius),
+                      boxShadow: [
+                        BoxShadow(
+                          color: colorScheme.shadow.withValues(alpha: 0.20),
+                          blurRadius: 28,
+                          offset: const Offset(0, 10),
+                          spreadRadius: 2,
+                        ),
+                      ],
+                    ),
+                    child: Stack(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(borderRadius),
+                          child: LivingArtMotion(
+                            isPlaying: isPlaying,
+                            enabled: animate,
+                            child: SongArtworkWidget(
+                              metadata: metadata,
+                              size: imageSize,
+                              errorWidgetIconSize: size.width / 8,
+                              borderRadius: borderRadius,
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          right: 10,
+                          bottom: 10,
+                          child: _AudioQualityBadge(metadata: metadata),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PlayerDesignStyle.vinyl => Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      VinylArtworkView(
+                        metadata: metadata,
+                        size: imageSize,
+                        isPlaying: isPlaying,
+                        animate: animate,
+                      ),
+                      Positioned(
+                        right: 10,
+                        bottom: 10,
+                        child: _AudioQualityBadge(metadata: metadata),
+                      ),
+                    ],
+                  ),
+                  PlayerDesignStyle.cassette => CassetteArtworkView(
+                    metadata: metadata,
+                    width: imageSize * 1.05,
+                    isPlaying: isPlaying,
+                    animate: animate,
+                  ),
+                  PlayerDesignStyle.halo => Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      HaloArtworkView(
+                        metadata: metadata,
+                        size: imageSize,
+                        isPlaying: isPlaying,
+                        animate: animate,
+                      ),
+                      Positioned(
+                        right: 10,
+                        bottom: 10,
+                        child: _AudioQualityBadge(metadata: metadata),
+                      ),
+                    ],
+                  ),
+                  PlayerDesignStyle.polaroid => PolaroidArtworkView(
+                    metadata: metadata,
+                    size: imageSize,
+                    isPlaying: isPlaying,
+                    animate: animate,
+                  ),
+                };
+
+                return FlipCard(
+                  rotateSide: RotateSide.right,
+                  onTapFlipping:
+                      !offlineMode.value &&
+                      !(metadata.extras?['isLive'] ?? false),
+                  controller: lyricsController,
+                  frontWidget: CoverSwapTransition(
+                    mediaKey: '${mediaKey}_${design.name}',
+                    queueIndex: queueIndex,
+                    animate: animate,
+                    child: coverWidget,
+                  ),
+                  backWidget: SizedBox(
+                    width: imageSize,
+                    height: imageSize,
+                    child: FrostedSurface(
+                      borderRadius: borderRadius,
+                      blurSigma: 26,
+                      tint: colorScheme.secondaryContainer.withValues(
+                        alpha: colorScheme.brightness == Brightness.dark
+                            ? 0.56
+                            : 0.74,
+                      ),
+                      child: _LyricsView(metadata: metadata),
+                    ),
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
     );
   }
 }

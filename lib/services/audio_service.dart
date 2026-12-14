@@ -120,6 +120,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   final List<StreamSubscription<dynamic>> _playerSubscriptions = [];
   StreamSubscription<AudioInterruptionEvent>? _interruptionSub;
   StreamSubscription<void>? _becomingNoisySub;
+  StreamSubscription<AudioDevicesChangedEvent>? _devicesChangedSub;
 
   // Dual-player crossfade & audio-focus state.
   bool _crossfadeActive = false;
@@ -138,6 +139,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   double _userVolume = 1;
   double _duckMultiplier = 1;
   bool _pausedByInterruption = false;
+  bool _pausedByZeroVolume = false;
 
   // Queue extension & Listen Together hooks.
   bool _automixFetching = false;
@@ -705,6 +707,19 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
             unawaited(pause());
           }
         });
+        await _devicesChangedSub?.cancel();
+        _devicesChangedSub = session.devicesChangedEventStream.listen((event) {
+          if (!resumeOnConnect.value || _pausedByZeroVolume) return;
+          final externalConnected = event.devicesAdded.any(
+            (device) =>
+                device.isOutput && !device.type.name.startsWith('builtIn'),
+          );
+          if (externalConnected &&
+              !audioPlayer.playing &&
+              audioPlayer.audioSource != null) {
+            unawaited(play());
+          }
+        });
       }
 
       // Always set loop mode to off - we handle all repeating through _handleSongCompletion
@@ -712,9 +727,13 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       await _playerA.setLoopMode(LoopMode.off);
       await _playerB.setLoopMode(LoopMode.off);
 
-      // Apply stored shuffle mode to audio players
+      // Apply stored shuffle & skip-silence settings to audio players
       await _playerA.setShuffleModeEnabled(shuffleNotifier.value);
       await _playerB.setShuffleModeEnabled(shuffleNotifier.value);
+      if (isAndroidPlatform) {
+        await _playerA.setSkipSilenceEnabled(skipSilenceEnabled.value);
+        await _playerB.setSkipSilenceEnabled(skipSilenceEnabled.value);
+      }
 
       // Periodic 200ms monitor guarantees crossfade & gapless preloading never
       // miss their trigger window even when positionStream ticks coarsely.
@@ -780,6 +799,24 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     await _playerB.setLoopMode(LoopMode.off);
     await _playerA.setShuffleModeEnabled(shuffleNotifier.value);
     await _playerB.setShuffleModeEnabled(shuffleNotifier.value);
+    if (isAndroidPlatform) {
+      await _playerA.setSkipSilenceEnabled(skipSilenceEnabled.value);
+      await _playerB.setSkipSilenceEnabled(skipSilenceEnabled.value);
+    }
+  }
+
+  Future<void> setSkipSilence(bool enabled) async {
+    if (!isAndroidPlatform) return;
+    try {
+      await _playerA.setSkipSilenceEnabled(enabled);
+      await _playerB.setSkipSilenceEnabled(enabled);
+    } catch (e, stackTrace) {
+      logger.log(
+        'Error updating skip silence',
+        error: e,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   bool _isEqualizerTargetInitialized(AndroidEqualizer equalizer) =>
@@ -1760,7 +1797,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       final additions = await AutomixEngine.buildAdditions(
         queue: snapshotQueue,
         sessionPlayedIds: _sessionPlayedIds,
-        noRepeatInSession: true,
+        noRepeatInSession: noRepeatInSession.value,
       );
 
       final currentTailId = _queueList.isNotEmpty
@@ -2656,6 +2693,17 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       final effective = (_userVolume * _duckMultiplier).clamp(0, 1).toDouble();
       if (!_crossfadeActive) {
         await audioPlayer.setVolume(effective);
+      }
+      if (pauseAtZeroVolume.value) {
+        if (_userVolume <= 0.01 && audioPlayer.playing) {
+          _pausedByZeroVolume = true;
+          unawaited(pause());
+        } else if (_userVolume > 0.01 && _pausedByZeroVolume) {
+          _pausedByZeroVolume = false;
+          unawaited(play());
+        }
+      } else {
+        _pausedByZeroVolume = false;
       }
     } catch (e, stackTrace) {
       logger.log('Error in setVolume()', error: e, stackTrace: stackTrace);
@@ -3885,6 +3933,7 @@ class BeatBoxAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     _debounceTimer?.cancel();
     await _interruptionSub?.cancel();
     await _becomingNoisySub?.cancel();
+    await _devicesChangedSub?.cancel();
     for (final sub in _playerSubscriptions) {
       await sub.cancel();
     }

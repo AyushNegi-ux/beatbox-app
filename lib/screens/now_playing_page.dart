@@ -25,13 +25,17 @@ import 'package:audio_service/audio_service.dart';
 import 'package:beatbox/extensions/l10n.dart';
 import 'package:beatbox/main.dart';
 import 'package:beatbox/screens/together_page.dart';
+import 'package:beatbox/services/data_manager.dart';
 import 'package:beatbox/services/settings_manager.dart';
 import 'package:beatbox/services/together/together_models.dart';
 import 'package:beatbox/services/together/together_service.dart';
+import 'package:beatbox/utilities/flutter_bottom_sheet.dart';
 import 'package:beatbox/widgets/flip_card.dart';
+import 'package:beatbox/widgets/frosted_glass.dart';
 import 'package:beatbox/widgets/now_playing/bottom_actions_row.dart';
 import 'package:beatbox/widgets/now_playing/now_playing_artwork.dart';
 import 'package:beatbox/widgets/now_playing/now_playing_controls.dart';
+import 'package:beatbox/widgets/player/ambient_lights.dart';
 import 'package:beatbox/widgets/queue_list_view.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -53,48 +57,168 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final screenWidth = size.width;
-    final baseIconSize = screenWidth < 360
-        ? 36.0
-        : screenWidth < 400
-        ? 40.0
-        : 44.0;
-    final miniIconSize = screenWidth < 360 ? 18.0 : 22.0;
+    final baseIconSize = (screenWidth < 360
+            ? 36
+            : screenWidth < 400
+            ? 40
+            : 44)
+        .toDouble();
+    final miniIconSize = (screenWidth < 360 ? 18 : 22).toDouble();
 
     return Scaffold(
       backgroundColor: colorScheme.surface,
-      body: SafeArea(
-        child: StreamBuilder<MediaItem?>(
-          stream: audioHandler.mediaItem,
-          builder: (context, snapshot) {
-            if (snapshot.data == null || !snapshot.hasData) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final metadata = snapshot.data!;
-            return Column(
-              children: [
-                _buildAppBar(context, colorScheme),
-                Expanded(
-                  child: isLargeScreen
-                      ? _DesktopLayout(
-                          metadata: metadata,
-                          size: size,
-                          adjustedIconSize: baseIconSize,
-                          adjustedMiniIconSize: miniIconSize,
-                          lyricsController: _lyricsController,
-                        )
-                      : _MobileLayout(
-                          metadata: metadata,
-                          size: size,
-                          adjustedIconSize: baseIconSize,
-                          adjustedMiniIconSize: miniIconSize,
-                          isLargeScreen: isLargeScreen,
-                          lyricsController: _lyricsController,
-                        ),
-                ),
-              ],
+      body: StreamBuilder<MediaItem?>(
+        stream: audioHandler.mediaItem,
+        builder: (context, snapshot) {
+          if (snapshot.data == null || !snapshot.hasData) {
+            return const SafeArea(
+              child: Center(child: CircularProgressIndicator()),
             );
-          },
-        ),
+          }
+          final metadata = snapshot.data!;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              ValueListenableBuilder<bool>(
+                valueListenable: playerAnimationsEnabled,
+                builder: (context, animate, _) {
+                  return StreamBuilder<PlaybackState>(
+                    stream: audioHandler.playbackStateStream,
+                    initialData: audioHandler.playbackState.valueOrNull,
+                    builder: (context, playbackSnap) {
+                      final isPlaying = playbackSnap.data?.playing ?? false;
+                      return AmbientLightsBackdrop(
+                        metadata: metadata,
+                        isPlaying: isPlaying,
+                        animate: animate,
+                      );
+                    },
+                  );
+                },
+              ),
+              SafeArea(
+                child: Column(
+                  children: [
+                    _buildAppBar(context, colorScheme),
+                    Expanded(
+                      child: isLargeScreen
+                          ? _DesktopLayout(
+                              metadata: metadata,
+                              size: size,
+                              adjustedIconSize: baseIconSize,
+                              adjustedMiniIconSize: miniIconSize,
+                              lyricsController: _lyricsController,
+                            )
+                          : _MobileLayout(
+                              metadata: metadata,
+                              size: size,
+                              adjustedIconSize: baseIconSize,
+                              adjustedMiniIconSize: miniIconSize,
+                              isLargeScreen: isLargeScreen,
+                              lyricsController: _lyricsController,
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _openPlayerDesignPicker(BuildContext context) {
+    final l10n = context.l10n!;
+    final colorScheme = Theme.of(context).colorScheme;
+    final options = [
+      (
+        style: PlayerDesignStyle.modern,
+        label: l10n.playerDesignModern,
+        icon: FluentIcons.sparkle_24_regular,
+      ),
+      (
+        style: PlayerDesignStyle.vinyl,
+        label: l10n.playerDesignVinyl,
+        icon: FluentIcons.cd_16_regular,
+      ),
+      (
+        style: PlayerDesignStyle.cassette,
+        label: l10n.playerDesignCassette,
+        icon: FluentIcons.tape_24_regular,
+      ),
+      (
+        style: PlayerDesignStyle.halo,
+        label: l10n.playerDesignHalo,
+        icon: FluentIcons.radio_button_24_regular,
+      ),
+      (
+        style: PlayerDesignStyle.polaroid,
+        label: l10n.playerDesignPolaroid,
+        icon: FluentIcons.image_24_regular,
+      ),
+    ];
+
+    showCustomBottomSheet(
+      context,
+      ValueListenableBuilder<PlayerDesignStyle>(
+        valueListenable: playerDesignStyle,
+        builder: (context, activeStyle, _) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+                child: Text(
+                  l10n.playerDesign,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: colorScheme.onSurface,
+                  ),
+                ),
+              ),
+              for (final option in options)
+                ListTile(
+                  leading: Icon(
+                    option.icon,
+                    color: activeStyle == option.style
+                        ? colorScheme.primary
+                        : colorScheme.onSurfaceVariant,
+                  ),
+                  title: Text(
+                    option.label,
+                    style: TextStyle(
+                      fontWeight: activeStyle == option.style
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                    ),
+                  ),
+                  trailing: activeStyle == option.style
+                      ? Icon(
+                          FluentIcons.checkmark_24_filled,
+                          color: colorScheme.primary,
+                        )
+                      : null,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  onTap: () {
+                    playerDesignStyle.value = option.style;
+                    unawaited(
+                      addOrUpdateData<String>(
+                        'settings',
+                        'playerDesignStyle',
+                        option.style.name,
+                      ),
+                    );
+                    Navigator.pop(context);
+                  },
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -111,19 +235,21 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
     final l10n = context.l10n!;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       child: Row(
         children: [
-          IconButton(
-            iconSize: 26,
-            icon: const Icon(FluentIcons.chevron_down_24_regular),
-            style: IconButton.styleFrom(
-              backgroundColor: colorScheme.surfaceContainerHighest,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+          FrostedPress(
+            onTap: () => Navigator.pop(context),
+            child: FrostedSurface(
+              borderRadius: 14,
+              blurSigma: 18,
+              padding: const EdgeInsets.all(10),
+              child: Icon(
+                FluentIcons.chevron_down_24_regular,
+                size: 24,
+                color: colorScheme.onSurface,
               ),
             ),
-            onPressed: () => Navigator.pop(context),
           ),
           Expanded(
             child: ValueListenableBuilder<TogetherRoom?>(
@@ -143,22 +269,39 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                       )
                     : l10n.listenTogether;
                 return Center(
-                  child: ActionChip(
-                    onPressed: () => _openTogetherPage(context),
-                    backgroundColor: colorScheme.primaryContainer,
-                    side: BorderSide.none,
-                    avatar: Icon(
-                      FluentIcons.channel_share_24_regular,
-                      size: 16,
-                      color: colorScheme.onPrimaryContainer,
-                    ),
-                    label: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colorScheme.onPrimaryContainer,
-                        fontWeight: FontWeight.w600,
+                  child: FrostedPress(
+                    onTap: () => _openTogetherPage(context),
+                    child: FrostedSurface(
+                      borderRadius: 20,
+                      blurSigma: 18,
+                      tint: colorScheme.primaryContainer.withValues(
+                        alpha: 0.72,
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            FluentIcons.channel_share_24_regular,
+                            size: 16,
+                            color: colorScheme.onPrimaryContainer,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colorScheme.onPrimaryContainer,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -166,32 +309,52 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
               },
             ),
           ),
-          if (!offlineMode.value)
+          FrostedPress(
+            onTap: () => _openPlayerDesignPicker(context),
+            child: Tooltip(
+              message: l10n.playerDesign,
+              child: FrostedSurface(
+                borderRadius: 14,
+                blurSigma: 18,
+                padding: const EdgeInsets.all(10),
+                child: Icon(
+                  FluentIcons.design_ideas_24_regular,
+                  size: 21,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+          if (!offlineMode.value) ...[
+            const SizedBox(width: 8),
             ValueListenableBuilder<TogetherRoom?>(
               valueListenable: TogetherService.instance.room,
               builder: (context, room, _) {
                 final inRoom = room != null;
-                return IconButton(
-                  iconSize: 22,
-                  tooltip: l10n.listenTogether,
-                  icon: Icon(
-                    FluentIcons.channel_share_24_regular,
-                    color: inRoom
-                        ? colorScheme.primary
-                        : colorScheme.onSurfaceVariant,
-                  ),
-                  style: IconButton.styleFrom(
-                    backgroundColor: inRoom
-                        ? colorScheme.primary.withValues(alpha: 0.16)
-                        : colorScheme.surfaceContainerHighest,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                return FrostedPress(
+                  onTap: () => _openTogetherPage(context),
+                  child: Tooltip(
+                    message: l10n.listenTogether,
+                    child: FrostedSurface(
+                      borderRadius: 14,
+                      blurSigma: 18,
+                      tint: inRoom
+                          ? colorScheme.primary.withValues(alpha: 0.24)
+                          : null,
+                      padding: const EdgeInsets.all(10),
+                      child: Icon(
+                        FluentIcons.channel_share_24_regular,
+                        size: 21,
+                        color: inRoom
+                            ? colorScheme.primary
+                            : colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
-                  onPressed: () => _openTogetherPage(context),
                 );
               },
             ),
+          ],
         ],
       ),
     );

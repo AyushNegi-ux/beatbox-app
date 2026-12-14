@@ -76,6 +76,46 @@ final syncedLyricsEnabled = ValueNotifier<bool>(
   Hive.box('settings').get('syncedLyricsEnabled', defaultValue: true),
 );
 
+enum PlayerDesignStyle { modern, vinyl, cassette, halo, polaroid }
+
+PlayerDesignStyle _readPlayerDesignStyle() {
+  final raw = Hive.box('settings')
+      .get('playerDesignStyle', defaultValue: PlayerDesignStyle.modern.name)
+      ?.toString();
+  return PlayerDesignStyle.values.firstWhere(
+    (style) => style.name == raw,
+    orElse: () => PlayerDesignStyle.modern,
+  );
+}
+
+final frostedGlassEnabled = ValueNotifier<bool>(
+  Hive.box('settings').get('frostedGlassEnabled', defaultValue: true),
+);
+
+final playerAnimationsEnabled = ValueNotifier<bool>(
+  Hive.box('settings').get('playerAnimationsEnabled', defaultValue: true),
+);
+
+final playerDesignStyle = ValueNotifier<PlayerDesignStyle>(
+  _readPlayerDesignStyle(),
+);
+
+final skipSilenceEnabled = ValueNotifier<bool>(
+  Hive.box('settings').get('skipSilenceEnabled', defaultValue: false),
+);
+
+final noRepeatInSession = ValueNotifier<bool>(
+  Hive.box('settings').get('noRepeatInSession', defaultValue: true),
+);
+
+final pauseAtZeroVolume = ValueNotifier<bool>(
+  Hive.box('settings').get('pauseAtZeroVolume', defaultValue: false),
+);
+
+final resumeOnConnect = ValueNotifier<bool>(
+  Hive.box('settings').get('resumeOnConnect', defaultValue: false),
+);
+
 int _readCrossfadeDurationSeconds() {
   final raw = Hive.box('settings').get('crossfadeDurationSeconds', defaultValue: 5);
   final value = raw is num ? raw.toInt() : 5;
@@ -202,6 +242,31 @@ void reloadSettingsFromStorage() {
   syncedLyricsEnabled.value = settings.get(
     'syncedLyricsEnabled',
     defaultValue: true,
+  );
+  frostedGlassEnabled.value = settings.get(
+    'frostedGlassEnabled',
+    defaultValue: true,
+  );
+  playerAnimationsEnabled.value = settings.get(
+    'playerAnimationsEnabled',
+    defaultValue: true,
+  );
+  playerDesignStyle.value = _readPlayerDesignStyle();
+  skipSilenceEnabled.value = settings.get(
+    'skipSilenceEnabled',
+    defaultValue: false,
+  );
+  noRepeatInSession.value = settings.get(
+    'noRepeatInSession',
+    defaultValue: true,
+  );
+  pauseAtZeroVolume.value = settings.get(
+    'pauseAtZeroVolume',
+    defaultValue: false,
+  );
+  resumeOnConnect.value = settings.get(
+    'resumeOnConnect',
+    defaultValue: false,
   );
   crossfadeEnabled.value = settings.get(
     'crossfadeEnabled',
