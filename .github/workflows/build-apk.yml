@@ -1,0 +1,111 @@
+name: Build BeatBox APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-37.0 build-tools;36.0.0 ndk;27.2.12479018 cmake;3.22.1
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Configure Release Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.BEATBOX_KEYSTORE_BASE64 || secrets.OPENTUNE_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.BEATBOX_KEYSTORE_PASSWORD || secrets.OPENTUNE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.BEATBOX_KEY_ALIAS || secrets.OPENTUNE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.BEATBOX_KEY_PASSWORD || secrets.OPENTUNE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/raw.keystore"
+            actual_alias="$(keytool -list -keystore "$RUNNER_TEMP/raw.keystore" -storepass "$STORE_PASS" | awk -F',' '/PrivateKeyEntry/{print $1; exit}' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+            target_alias="${KEY_ALIAS:-beatbox}"
+            if [ -n "$actual_alias" ] && [ "$actual_alias" != "$target_alias" ]; then
+              keytool -changealias -alias "$actual_alias" -destalias "$target_alias" -keystore "$RUNNER_TEMP/raw.keystore" -storepass "$STORE_PASS" -keypass "${KEY_PASS:-$STORE_PASS}"
+            fi
+            mv "$RUNNER_TEMP/raw.keystore" "$RUNNER_TEMP/beatbox-release.keystore"
+            echo "BEATBOX_KEYSTORE=$RUNNER_TEMP/beatbox-release.keystore" >> "$GITHUB_ENV"
+            echo "BEATBOX_KEYSTORE_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
+            echo "BEATBOX_KEY_ALIAS=$target_alias" >> "$GITHUB_ENV"
+            echo "BEATBOX_KEY_PASSWORD=${KEY_PASS:-$STORE_PASS}" >> "$GITHUB_ENV"
+            echo "Configured permanent release keystore (alias=$target_alias)."
+          else
+            echo "::warning::BEATBOX_KEYSTORE_BASE64 secret not set; falling back to ephemeral debug signing."
+          fi
+
+      - name: Build BeatBox Release APK
+        run: |
+          for i in 1 2 3; do
+            if ./gradlew --no-daemon -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8 -Djava.net.preferIPv4Stack=true" -PskipTdlibCheck=true :app:assembleRelease; then
+              exit 0
+            fi
+            echo "Attempt $i failed, retrying in 15s..."
+            sleep 15
+          done
+          exit 1
+
+      - name: Prepare Release APKs & Checksums
+        run: |
+          ver="$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          mkdir -p dist
+          for f in app/build/outputs/apk/release/app-*-release.apk; do
+            [ -f "$f" ] || continue
+            base="$(basename "$f")"
+            abi="${base#app-}"
+            abi="${abi%-release.apk}"
+            cp "$f" "dist/BeatBox-v${ver}-${abi}.apk"
+          done
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Upload BeatBox APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BeatBox-APK
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Publish to GitHub Release
+        if: ${{ !contains(github.event.head_commit.message, '[skip release]') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver="$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          code="$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts | head -n 1)"
+          tag="v${ver}"
+          notes_file="fastlane/metadata/android/en-US/changelogs/${code}.txt"
+          notes="BeatBox ${tag} release build."
+          if [ -f "$notes_file" ]; then
+            notes="$(cat "$notes_file")"
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" dist/* --title "BeatBox ${tag}" --notes "$notes"
+          fi

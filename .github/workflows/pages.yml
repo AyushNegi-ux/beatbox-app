@@ -1,0 +1,53 @@
+name: Website
+
+on:
+  push:
+    branches: [main, master]
+  release:
+    types: [published, edited, released]
+  workflow_run:
+    workflows: ["Build BeatBox APK"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch latest releases for download section
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/releases?per_page=10" \
+            --jq '[.[] | select((.draft or .prerelease) | not) | {tag_name, name, published_at, html_url, body, assets: [.assets[] | {name, size, browser_download_url}]}]' \
+            > site/releases.json 2>/dev/null || echo '[]' > site/releases.json
+          if [ ! -s site/releases.json ]; then
+            echo '[]' > site/releases.json
+          fi
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload site artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
