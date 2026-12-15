@@ -27,7 +27,7 @@ data class AppConfig(
     val banners: List<RemoteBanner> = emptyList(), val playlists: List<RemotePlaylist> = emptyList(),
     val sources: List<RemoteSource>? = null,
     val github: String = "https://github.com/AyushNegi-ux/beatbox-app", val discord: String = "",
-    val web: String = "https://github.com/AyushNegi-ux/beatbox-app", val tv: String = "https://github.com/AyushNegi-ux/beatbox-app",
+    val web: String = "https://ayushnegi-ux.github.io/beatbox-app/", val tv: String = "https://ayushnegi-ux.github.io/beatbox-app/",
     val timeoutMs: Long = 8000, val retries: Int = 2, val communityPrompts: Boolean = false,
     /** The optional links the dashboard set (website, privacy, donate and social accounts), by key; unset ones are absent. */
     val extra: Map<String, String> = emptyMap(),

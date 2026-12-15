@@ -18,7 +18,7 @@
 <p align="center">
   <a href="https://github.com/AyushNegi-ux/beatbox-app/releases/latest"><b>Download</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/AyushNegi-ux/beatbox-app">Website</a>
+  <a href="https://ayushnegi-ux.github.io/beatbox-app/">Website</a>
   &nbsp;·&nbsp;
   <a href="docs/features.md">Features</a>
   &nbsp;·&nbsp;
@@ -114,7 +114,8 @@ No ads, no required account, no tracking of what you play. Optional usage counti
 
 > *"Creator of BeatBox. Turning code and passion into seamless audio experiences."*
 
-- **GitHub / Website:** [https://github.com/AyushNegi-ux/beatbox-app](https://github.com/AyushNegi-ux/beatbox-app)
+- **Website:** [https://ayushnegi-ux.github.io/beatbox-app/](https://ayushnegi-ux.github.io/beatbox-app/)
+- **GitHub Repository:** [https://github.com/AyushNegi-ux/beatbox-app](https://github.com/AyushNegi-ux/beatbox-app)
 - **Instagram:** [@aaayush_uk15](https://www.instagram.com/aaayush_uk15?cnvx=MW9uM3BlOTRud2kzdg==)
 - **Telegram:** [@ca4derXowner](https://t.me/ca4derXowner)
 - **Contact Email:** [ayushnegi20567@gmail.com](mailto:ayushnegi20567@gmail.com)

@@ -2430,8 +2430,8 @@ private fun settingsSections(
                 },
                 Entry("Website", "github website homepage beatbox") {
                     NavRow("Website", {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://github.com/AyushNegi-ux/beatbox-app".toUri())) }
-                    }, summary = "github.com/AyushNegi-ux/beatbox-app", icon = ImageVector.vectorResource(AppIcons.Public))
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://ayushnegi-ux.github.io/beatbox-app/".toUri())) }
+                    }, summary = "ayushnegi-ux.github.io/beatbox-app", icon = ImageVector.vectorResource(AppIcons.Public))
                 },
                 Entry("Instagram", "instagram social ayush aaayush_uk15") {
                     NavRow("Instagram", {

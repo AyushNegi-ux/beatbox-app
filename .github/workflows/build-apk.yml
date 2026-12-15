@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -45,9 +45,42 @@ jobs:
           done
           exit 1
 
-      - name: Upload BeatBox APK
+      - name: Prepare Release APKs & Checksums
+        run: |
+          ver="$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          mkdir -p dist
+          for f in app/build/outputs/apk/release/app-*-release.apk; do
+            [ -f "$f" ] || continue
+            base="$(basename "$f")"
+            abi="${base#app-}"
+            abi="${abi%-release.apk}"
+            cp "$f" "dist/BeatBox-v${ver}-${abi}.apk"
+          done
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Upload BeatBox APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: BeatBox-APK
-          path: app/build/outputs/apk/release/*.apk
+          path: dist/*
           if-no-files-found: error
+
+      - name: Publish to GitHub Release
+        if: ${{ !contains(github.event.head_commit.message, '[skip release]') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver="$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          code="$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts | head -n 1)"
+          tag="v${ver}"
+          notes_file="fastlane/metadata/android/en-US/changelogs/${code}.txt"
+          notes="BeatBox ${tag} release build."
+          if [ -f "$notes_file" ]; then
+            notes="$(cat "$notes_file")"
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" dist/* --title "BeatBox ${tag}" --notes "$notes"
+          fi
