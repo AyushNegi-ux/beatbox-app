@@ -83,7 +83,7 @@ internal fun CommunityStep(reduceMotion: Boolean) {
         Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
             StepTitle(
                 "Made together",
-                "BeatBox is free and open source, and it grows with the people who listen on it. Both of these are optional.",
+                "BeatBox is free and open source, built by Ayush Negi. This step is completely optional.",
             )
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 CommunityCard(
@@ -93,16 +93,6 @@ internal fun CommunityStep(reduceMotion: Boolean) {
                     title = "Star BeatBox on GitHub",
                     line = "A star helps more listeners find the app. It opens GitHub, where you can star it if you like.",
                     url = { CommunityLinks.github },
-                    reduceMotion = reduceMotion,
-                    context = context,
-                )
-                CommunityCard(
-                    logo = discordLogo,
-                    accent = DISCORD_BLURPLE,
-                    onAccent = Color.White,
-                    title = "Join the Discord",
-                    line = "Talk to other listeners, report bugs and hear about new features first.",
-                    url = { CommunityLinks.discord },
                     reduceMotion = reduceMotion,
                     context = context,
                 )

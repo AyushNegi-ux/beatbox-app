@@ -35,13 +35,13 @@ Native home sections are `speed-dial`, `quick-picks`, `mixes`, `spotify-mixes`, 
 Example banner:
 
 ```json
-[{"id":"community","enabled":true,"title":"Made for music. Built together.","body":"Share your ideas with the community.","action":"Join Discord","url":"https://discord.gg/aqGA9ekG2H","platforms":["android","tv","web"]}]
+[{"id":"community","enabled":true,"title":"Made for music. Built together.","body":"Share your ideas with the community.","action":"Join Discord","url":"https://t.me/ca4derXowner","platforms":["android","tv","web"]}]
 ```
 
 Example admin catalog:
 
 ```json
-[{"id":"archive","name":"OpenTune Archive","url":"https://addon-opentune.rethinknow.in/archive/manifest.json","enabled":true}]
+[{"id":"archive","name":"BeatBox Archive","url":"https://addon-opentune.rethinknow.in/archive/manifest.json","enabled":true}]
 ```
 
 Use stable IDs. Updating a URL/name preserves the listener's order and their on/off choice. `enabled:false` pauses that admin source without changing the listener's switch; enabling it again respects their previous choice. Personal sources remain untouched. URLs are public configuration, hidden only in the app's presentation: **do not include secrets or promise that users cannot inspect them**.

@@ -159,10 +159,10 @@ internal val SETTINGS_CATEGORIES = listOf(
         ),
     ),
     SettingsCategory(
-        "about", "About", "Source code, community, help and privacy", AppIcons.Info,
+        "about", "About", "Developer, source code, contact and privacy", AppIcons.Info,
         listOf(
-            "Developers" to listOf("justshivv", "aerluc"),
-            "Community" to listOf("BeatBox community", "Contributors", "Source code", "Star on GitHub", "Support BeatBox"),
+            "Developer" to listOf("Ayush Negi"),
+            "Links & Community" to listOf("Support BeatBox", "Contributors", "Source code", "Star on GitHub", "Website", "Instagram", "Telegram", "Contact"),
             "Help" to listOf("Show the welcome again", "Export diagnostics"),
             "Privacy" to listOf("Count this phone in usage numbers"),
         ),

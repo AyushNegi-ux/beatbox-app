@@ -55,12 +55,29 @@ internal enum class AppIcon(
     Gold("Gold", R.mipmap.ic_launcher_gold),
     Neon("Neon", R.mipmap.ic_launcher_neon);
 
-    fun component(context: Context) = ComponentName(context, "${context.packageName}.icon.$name")
+    fun component(context: Context): ComponentName = resolveIconComponent(context, name)
     companion object {
         fun selected(context: Context): AppIcon = entries.firstOrNull {
-            context.packageManager.getComponentEnabledSetting(it.component(context)) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            runCatching {
+                context.packageManager.getComponentEnabledSetting(it.component(context)) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            }.getOrDefault(false)
         } ?: Classic
     }
+}
+
+/**
+ * Resolves the manifest activity-alias [ComponentName] even when `applicationId` differs
+ * from the manifest `namespace` (AGP expands leading `.icon.*` under `com.opentune`).
+ */
+private fun resolveIconComponent(context: Context, name: String): ComponentName {
+    val pm = context.packageManager
+    val candidates = listOf(
+        ComponentName(context, "com.opentune.icon.$name"),
+        ComponentName(context, "${context.packageName}.icon.$name"),
+    )
+    return candidates.firstOrNull { cn ->
+        runCatching { pm.getActivityInfo(cn, PackageManager.MATCH_DISABLED_COMPONENTS) }.isSuccess
+    } ?: candidates.first()
 }
 
 /**
@@ -69,7 +86,7 @@ internal enum class AppIcon(
  */
 internal val RETIRED_ICONS = listOf("Kitty", "Chef", "Ember", "Sleepy", "Bunny", "Skull")
 
-private fun retiredComponent(context: Context, name: String) = ComponentName(context, "${context.packageName}.icon.$name")
+private fun retiredComponent(context: Context, name: String) = resolveIconComponent(context, name)
 
 /** At start: a phone still on a retired icon moves to Classic. */
 internal fun retireAppIcons(context: Context) {
@@ -83,9 +100,14 @@ internal fun retireAppIcons(context: Context) {
 /** Enable the new alias first. MainActivity itself is never disabled or restarted. */
 internal fun selectAppIcon(context: Context, choice: AppIcon) {
     val pm = context.packageManager
-    pm.setComponentEnabledSetting(choice.component(context), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+    val target = choice.component(context)
+    pm.setComponentEnabledSetting(target, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
     (AppIcon.entries.filter { it != choice }.map { it.component(context) } + RETIRED_ICONS.map { retiredComponent(context, it) }).forEach {
-        pm.setComponentEnabledSetting(it, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+        if (it != target) {
+            runCatching {
+                pm.setComponentEnabledSetting(it, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+            }
+        }
     }
     // The icon's shortcuts belong to the launcher entry: they move to the new one.
     com.opentune.ui.LauncherShortcuts.update(context, force = true)

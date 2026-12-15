@@ -380,30 +380,36 @@ private fun audioSourcesSummary(): String {
     }
 }
 
-/** One developer on the About page: the photo, the name under it, and a GitHub badge on the photo's corner — the badge alone is the button, and it opens the profile. */
+/** The developer card on the About page: GitHub mark, name, bio, and profile link. */
 @Composable
-private fun DeveloperCard(name: String, avatarUrl: String, profileUrl: String) {
+private fun DeveloperCard(name: String, bio: String, profileUrl: String) {
     val context = LocalContext.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(AppShapes.medium)
+            .clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, profileUrl.toUri())) } }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        Box {
-            Artwork(avatarUrl, Modifier.size(64.dp), CircleShape)
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
-                    .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
-                    .clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, profileUrl.toUri())) } },
-            ) {
-                Icon(githubLogo, "GitHub", Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurface)
-            }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
+                .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+        ) {
+            Icon(githubLogo, "GitHub", Modifier.size(30.dp), tint = MaterialTheme.colorScheme.onSurface)
         }
-        Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+        Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
+        Text(
+            bio,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 
@@ -2406,12 +2412,11 @@ private fun settingsSections(
                         icon = ImageVector.vectorResource(AppIcons.Info),
                     )
                 },
-                Entry("BeatBox community", "github discord community addons developer") { CommunityBanner() },
                 Entry("Contributors", "contributors github community helpers developers") {
                     NavRow("Contributors", { contributorsOpen = true }, summary = "The people who pitch in with fixes and improvements", icon = ImageVector.vectorResource(AppIcons.People))
                 },
-                Entry("Support BeatBox", "donate upi pay money tip support developer") {
-                    NavRow("Support BeatBox", { supportDialog = true }, summary = "A small thank-you helps keep BeatBox going", icon = ImageVector.vectorResource(AppIcons.Favorite))
+                Entry("Support BeatBox", "donate upi pay money tip support developer ayush46@fam") {
+                    NavRow("Support BeatBox", { supportDialog = true }, summary = "UPI · ayush46@fam", icon = ImageVector.vectorResource(AppIcons.Favorite))
                 },
                 Entry("Star on GitHub", "star github rate like") {
                     NavRow("Star on GitHub", {
@@ -2423,12 +2428,33 @@ private fun settingsSections(
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, links.github.toUri())) }
                     }, summary = links.github.removePrefix("https://").trimEnd('/') + " · GPL v3", icon = ImageVector.vectorResource(AppIcons.Code))
                 },
-            ) + followEntries(links, context) + listOf(
-                Entry("justshivv", "github developer creator justshivv") {
-                    DeveloperCard("justshivv", "https://avatars.githubusercontent.com/u/78946189?v=4", "https://github.com/justshivv")
+                Entry("Website", "github website homepage beatbox") {
+                    NavRow("Website", {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://github.com/AyushNegi-ux/beatbox-app".toUri())) }
+                    }, summary = "github.com/AyushNegi-ux/beatbox-app", icon = ImageVector.vectorResource(AppIcons.Public))
                 },
-                Entry("aerluc", "github developer aerluc") {
-                    DeveloperCard("aerluc", "https://avatars.githubusercontent.com/u/122277259?v=4", "https://github.com/aerluc")
+                Entry("Instagram", "instagram social ayush aaayush_uk15") {
+                    NavRow("Instagram", {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://www.instagram.com/aaayush_uk15?cnvx=MW9uM3BlOTRud2kzdg==".toUri())) }
+                    }, summary = "@aaayush_uk15", icon = ImageVector.vectorResource(AppIcons.OpenInNew))
+                },
+                Entry("Telegram", "telegram social ca4derXowner") {
+                    NavRow("Telegram", {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://t.me/ca4derXowner".toUri())) }
+                    }, summary = "@ca4derXowner", icon = ImageVector.vectorResource(AppIcons.OpenInNew))
+                },
+                Entry("Contact", "email contact mail support ayushnegi20567@gmail.com") {
+                    NavRow("Contact", {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, "mailto:ayushnegi20567@gmail.com".toUri())) }
+                    }, summary = "ayushnegi20567@gmail.com", icon = ImageVector.vectorResource(AppIcons.Info))
+                },
+            ) + followEntries(links, context) + listOf(
+                Entry("Ayush Negi", "github developer creator owner ayushnegi ayush beatbox") {
+                    DeveloperCard(
+                        "Ayush Negi",
+                        "Creator of BeatBox. Turning code and passion into seamless audio experiences.",
+                        "https://github.com/AyushNegi-ux",
+                    )
                 },
                 Entry("Export diagnostics", "log share troubleshooting bug report") {
                     NavRow("Export diagnostics", {

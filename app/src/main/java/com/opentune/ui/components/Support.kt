@@ -37,7 +37,7 @@ import com.opentune.ui.theme.AppIcons
 /** Ways to back the project: a star on GitHub, or money over UPI. */
 object Support {
     val REPO: String get() = com.opentune.data.config.RemoteConfig.current.github
-    const val UPI_ID = "whoosthis@axl"
+    const val UPI_ID = "ayush46@fam"
     private const val PAYEE = "BeatBox"
     private const val NOTE = "Support BeatBox"
     /** Suggested amounts, in rupees. */
@@ -138,14 +138,6 @@ fun SupportDialog(onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 8.dp),
                 )
-                // Outside India, or without a UPI app: the donation page the dashboard set, if any.
-                com.opentune.data.config.RemoteConfig.state.collectAsState().value
-                com.opentune.data.config.RemoteConfig.current.donate?.let { page ->
-                    androidx.compose.material3.TextButton(
-                        onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, page.toUri())) }; onDismiss() },
-                        modifier = Modifier.padding(top = 4.dp),
-                    ) { Text("Give another way") }
-                }
             }
         },
         confirmButton = {

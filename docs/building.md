@@ -1,4 +1,4 @@
-# Building NepTune
+# Building BeatBox
 
 Back to the [README](../README.md).
 
@@ -45,9 +45,9 @@ app/src/main/java/com/opentune/
                     Crossfade, DSP
   ui/               Compose screens: home, explore, search, library, player, settings
 ios/
-  OpenTuneCore/     Swift package: YouTube Music client and parsers, LRCLIB lyrics,
+  BeatBoxCore/     Swift package: YouTube Music client and parsers, LRCLIB lyrics,
                     likes and history (Foundation only; `swift test` runs on Linux too)
-  OpenTune/         SwiftUI app: screens, AVPlayer playback, lock screen, AirPlay
+  BeatBox/         SwiftUI app: screens, AVPlayer playback, lock screen, AirPlay
   project.yml       XcodeGen project (`xcodegen generate`, then open in Xcode)
 docs/               README banner, screenshots and the 40-second video
 ```

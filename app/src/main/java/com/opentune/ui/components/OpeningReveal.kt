@@ -147,6 +147,8 @@ private class OpeningLook(
 )
 
 private fun openingLook(context: android.content.Context, icon: com.opentune.ui.settings.AppIcon, px: Int): OpeningLook? {
+    // Classic uses the uploaded raster launcher icon while keeping the original copied wave-mark opening animation.
+    if (icon == com.opentune.ui.settings.AppIcon.Classic) return null
     val adaptive = context.resources.getDrawable(icon.resource, context.theme) as? AdaptiveIconDrawable ?: return null
     fun layer(d: android.graphics.drawable.Drawable?): android.graphics.Bitmap? {
         if (d == null) return null
