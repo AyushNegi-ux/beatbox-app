@@ -335,6 +335,14 @@ class PlaybackService : MediaLibraryService() {
         setListener(object : Listener {
             override fun onForegroundServiceStartNotAllowedException() = PlayingHereNotice.show(context, mediaSession?.player?.currentMediaItem?.mediaMetadata)
         })
+        if (com.opentune.data.MaintenanceCheck.isConfigured) {
+            scope.launch {
+                com.opentune.data.MaintenanceCheck.state.collect { m ->
+                    if (m.enabled) mediaSession?.player?.pause()
+                }
+            }
+            scope.launch { com.opentune.data.MaintenanceCheck.refresh(context) }
+        }
 
         val songSources = SongSources(context)
         val cached = songSources.cached
@@ -1395,6 +1403,13 @@ class PlaybackService : MediaLibraryService() {
 
         /** The same for transport commands from other apps (Bluetooth, Android Auto); the app's own go through Connect already. */
         override fun onPlayerCommandRequest(session: MediaSession, controller: MediaSession.ControllerInfo, playerCommand: Int): Int {
+            if (com.opentune.data.MaintenanceCheck.isConfigured &&
+                com.opentune.data.MaintenanceCheck.state.value.enabled &&
+                (playerCommand == Player.COMMAND_PLAY_PAUSE || playerCommand == Player.COMMAND_PREPARE)
+            ) {
+                if (session.player.playWhenReady) session.player.pause()
+                return SessionError.INFO_CANCELLED
+            }
             val remote = com.opentune.data.connect.Connect.controlling.value
             if (remote == null || controller.packageName == packageName) return SessionResult.RESULT_SUCCESS
             when (playerCommand) {
@@ -1579,7 +1594,11 @@ class PlaybackService : MediaLibraryService() {
         }
         // With nothing sent (no liked songs any more), what's queued plays, so the start still
         // ends in the foreground.
-        player.play()
+        if (com.opentune.data.MaintenanceCheck.isConfigured && com.opentune.data.MaintenanceCheck.state.value.enabled) {
+            player.pause()
+        } else {
+            player.play()
+        }
         return handled
     }
 
@@ -1599,6 +1618,16 @@ class PlaybackService : MediaLibraryService() {
 
     private val playerListener = object : Player.Listener {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (playWhenReady &&
+                com.opentune.data.MaintenanceCheck.isConfigured &&
+                com.opentune.data.MaintenanceCheck.state.value.enabled
+            ) {
+                scope.launch {
+                    if (com.opentune.data.MaintenanceCheck.state.value.enabled) mediaSession?.player?.pause()
+                }
+                pausedForOthersAt = 0L
+                return
+            }
             // Another app took the sound for good (a Reel, a Short): remembered, to play on when it's done.
             // Any other change (a pause or play by hand, the song's end) forgets it.
             pausedForOthersAt = if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) SystemClock.elapsedRealtime() else 0L

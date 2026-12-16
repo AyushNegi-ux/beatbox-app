@@ -252,17 +252,6 @@ fun AppRoot(vm: PlayerViewModel) {
             onNotNow = { shown -> com.opentune.data.UpdateCheck.skip(appContext, shown.version); update = null },
         )
     }
-    val maintenance by com.opentune.data.MaintenanceCheck.state.collectAsState()
-    val onScreen by com.opentune.playback.AppOnScreen.shown.collectAsState()
-    LaunchedEffect(onScreen) {
-        if (onScreen) com.opentune.data.MaintenanceCheck.refresh()
-    }
-    LaunchedEffect(maintenance.enabled) {
-        if (maintenance.enabled && vm.isPlaying.value) vm.togglePlayPause()
-    }
-    if (maintenance.enabled) {
-        com.opentune.ui.components.MaintenanceOverlay(maintenance)
-    }
     // An AerTune add link (opentune://add-source?url=...): the install sheet floats over
     // whatever page is showing — in the app, wherever the listener is.
     var addSourceLink by remember { mutableStateOf<String?>(null) }
