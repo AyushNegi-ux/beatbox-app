@@ -27,6 +27,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 import okhttp3.CacheControl
 import okhttp3.Request
 
@@ -39,15 +42,16 @@ data class MaintenanceState(
 )
 
 /**
- * Checks [SITE_URL] (with [RAW_URL] fallback) to see whether the app is temporarily paused
- * for maintenance. Uses cache-busting query parameters so toggles take effect right away,
- * remembers active maintenance locks across offline restarts, and posts a system notification
- * while maintenance mode is on.
+ * Checks [SITE_URL] (with [RAW_URL] and [API_URL] fallbacks) to see whether the app is
+ * temporarily paused for maintenance. Uses cache-busting query parameters so toggles take
+ * effect right away, remembers active maintenance locks across offline restarts, and posts
+ * a system notification while maintenance mode is on.
  */
 object MaintenanceCheck {
     private const val TAG = "MaintenanceCheck"
     private const val SITE_URL = "https://ayushnegi-ux.github.io/beatbox-app/maintenance.json"
     private const val RAW_URL = "https://raw.githubusercontent.com/AyushNegi-ux/beatbox-app/main/site/maintenance.json"
+    private const val API_URL = "https://api.github.com/repos/AyushNegi-ux/beatbox-app/contents/site/maintenance.json?ref=main"
     private const val PREFS = "maintenance"
     private const val K_ENABLED = "enabled"
     private const val K_TITLE = "title"
@@ -58,10 +62,9 @@ object MaintenanceCheck {
     private const val CHANNEL = "maintenance"
     private const val NOTIFICATION_ID = 7_165
 
-    private val json = Json { ignoreUnknownKeys = true }
     private val refreshMutex = Mutex()
     private val client by lazy {
-        Http.client.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
+        Http.client.newBuilder().callTimeout(12, TimeUnit.SECONDS).build()
     }
 
     @Volatile
@@ -84,7 +87,17 @@ object MaintenanceCheck {
     }
 
     internal fun parseJson(body: String): MaintenanceState? =
-        runCatching { json.decodeFromString<MaintenanceState>(body) }.getOrNull()
+        runCatching {
+            val obj = Json.parseToJsonElement(body).jsonObject
+            val enabled = (obj["enabled"] as? JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull()
+                ?: return@runCatching null
+            val title = (obj["title"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: "Under Maintenance"
+            val message = (obj["message"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: "BeatBox is currently undergoing maintenance. We will be back shortly."
+            val reopenAt = (obj["reopenAt"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            MaintenanceState(enabled = enabled, title = title, message = message, reopenAt = reopenAt)
+        }.getOrNull()
 
     fun init(context: Context) {
         val ctx = context.applicationContext
@@ -110,17 +123,26 @@ object MaintenanceCheck {
         refreshMutex.withLock {
             val stamp = System.currentTimeMillis()
             val primary = fetchUrl("$SITE_URL?t=$stamp")
-            val outcome = when (primary) {
-                is FetchOutcome.Loaded -> primary
-                FetchOutcome.Missing, FetchOutcome.Failed -> {
-                    val fallback = fetchUrl("$RAW_URL?t=$stamp")
-                    if (fallback is FetchOutcome.Loaded) fallback else if (primary == FetchOutcome.Missing) fallback else FetchOutcome.Failed
+            val outcome = if (primary is FetchOutcome.Loaded) {
+                primary
+            } else {
+                val raw = fetchUrl("$RAW_URL?t=$stamp")
+                if (raw is FetchOutcome.Loaded) {
+                    raw
+                } else {
+                    val api = fetchUrl(API_URL, acceptRawGitHub = true)
+                    when {
+                        api is FetchOutcome.Loaded -> api
+                        primary == FetchOutcome.Missing && raw == FetchOutcome.Missing -> FetchOutcome.Missing
+                        else -> FetchOutcome.Failed
+                    }
                 }
             }
             when (outcome) {
                 is FetchOutcome.Loaded -> {
                     _lastError.value = null
                     val next = outcome.state
+                    Log.i(TAG, "Maintenance state loaded: enabled=${next.enabled}")
                     mutable.value = next
                     if (ctx != null) {
                         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -136,6 +158,7 @@ object MaintenanceCheck {
                 }
                 FetchOutcome.Missing -> {
                     _lastError.value = null
+                    Log.i(TAG, "Maintenance config absent (404); unlocking")
                     val next = MaintenanceState(enabled = false)
                     mutable.value = next
                     if (ctx != null) {
@@ -158,13 +181,16 @@ object MaintenanceCheck {
         }
     }
 
-    private fun fetchUrl(url: String): FetchOutcome {
+    private fun fetchUrl(url: String, acceptRawGitHub: Boolean = false): FetchOutcome {
         return try {
             val req = Request.Builder()
                 .url(url)
                 .cacheControl(CacheControl.FORCE_NETWORK)
                 .header("Cache-Control", "no-cache, no-store, must-revalidate")
                 .header("Pragma", "no-cache")
+                .apply {
+                    if (acceptRawGitHub) header("Accept", "application/vnd.github.raw+json")
+                }
                 .build()
             client.newCall(req).execute().use { res ->
                 when {

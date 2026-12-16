@@ -1,0 +1,3 @@
+• Fixed remote maintenance blocking screen so toggling maintenance.json blocks the app immediately without requiring any future APK updates.
+• Added instant maintenance status notification and background polling every 20 seconds while active.
+• Hardened maintenance config fetching across Pages, raw GitHub, and GitHub API endpoints.

@@ -186,8 +186,10 @@ class MainActivity : ComponentActivity(), PipHost {
                         val isPlaying by vm.isPlaying.collectAsState()
                         val onScreen by com.opentune.playback.AppOnScreen.shown.collectAsState()
                         LaunchedEffect(onScreen) {
+                            if (!onScreen) return@LaunchedEffect
+                            com.opentune.data.MaintenanceCheck.refresh(this@MainActivity)
                             while (onScreen) {
-                                kotlinx.coroutines.delay(30_000L)
+                                kotlinx.coroutines.delay(20_000L)
                                 com.opentune.data.MaintenanceCheck.refresh(this@MainActivity)
                             }
                         }
