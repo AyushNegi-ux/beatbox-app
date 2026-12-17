@@ -55,21 +55,13 @@ object WhatsNew {
 
     /** Newest first. Add the coming version's notes at the top when releasing. */
     val NOTES: List<Pair<String, List<Note>>> = listOf(
-        "1.2.2" to listOf(
-            Note(AppIcons.Info, "Remote maintenance blocker, fixed", "Maintenance mode now locks over all app screens, pauses playback, and posts a notification right away when enabled remotely."),
-            Note(AppIcons.Update, "Automatic remote sync", "Switches ON and OFF dynamically from maintenance.json without requiring an app update each time."),
-        ),
-        "1.2.1" to listOf(
-            Note(AppIcons.PlayCircle, "Music videos, fixed", "Switching from a playing song to Video or opening videos from Home loads smoothly without getting stuck."),
-            Note(AppIcons.Update, "Instant update alerts", "Checks for new releases right after opening BeatBox so update popups show immediately."),
-            Note(AppIcons.Info, "Maintenance notices", "Supports scheduled maintenance screens cleanly while keeping offline playback uninterrupted."),
-            Note(AppIcons.Lock, "Consistent app updates", "Signed with a permanent BeatBox release key so future updates install directly in place."),
-        ),
         "1.2.0" to listOf(
             Note(AppIcons.AutoAwesome, "Liquid Glass & Player designs", "Frosted glass chrome alongside Classic, Poster, Material, Vinyl, Cassette, Halo and Polaroid player layouts."),
+            Note(AppIcons.PlayCircle, "Music videos, fixed", "Switching from a playing song to Video or opening videos from Home resolves cleanly without getting stuck loading."),
             Note(AppIcons.Lyrics, "Synced lyrics & translation", "Word-by-word synced lyrics across multiple sources with romanized and translated lines."),
             Note(AppIcons.Waves, "Lossless & AutoMix", "Hi-Res FLAC playback via audio add-ons, USB DAC bit-perfect output, 15-band EQ and smooth AutoMix transitions."),
             Note(AppIcons.Groups, "Connect & Listen Together", "Hand off playback across your devices and listen live in shared rooms."),
+            Note(AppIcons.Update, "Mandatory updates & maintenance notices", "Requires updating immediately when a newer release ships and supports remote maintenance mode."),
         ),
         "0.4.17" to listOf(
             Note(AppIcons.Notifications, "In the status bar", "On Android 16 and newer, the playing song shows as a Live Update: a chip in the status bar counts down the time left, and the lock screen shows a bar in the cover's colour. Turn it off in Settings › Playback."),

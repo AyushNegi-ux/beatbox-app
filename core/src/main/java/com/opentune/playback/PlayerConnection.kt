@@ -94,6 +94,11 @@ class PlayerConnection(private val context: Context) {
                 }
             }
         }
+        scope.launch {
+            PlaybackRequests.videoRejected.collect { id ->
+                if (_currentSong.value?.videoId == id) _videoMode.value = false
+            }
+        }
     }
 
     private val _videoSize = MutableStateFlow(VideoSize.UNKNOWN)

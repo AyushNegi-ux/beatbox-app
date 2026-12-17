@@ -1,3 +1,0 @@
-• Fixed continuous loading when switching from a song to Video or opening videos from Home.
-• Added remote maintenance notice support with quick retry.
-• Updated website links and overall playback stability.

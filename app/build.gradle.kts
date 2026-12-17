@@ -20,8 +20,8 @@ android {
         applicationId = "com.beatbox.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 50
-        versionName = "1.2.2"
+        versionCode = 51
+        versionName = "1.2.0"
         // This version's store changelog, shown as What's new when a release
         // goes out before the app's own notes for it are written.
         val changelog = rootProject.file("fastlane/metadata/android/en-US/changelogs/$versionCode.txt")

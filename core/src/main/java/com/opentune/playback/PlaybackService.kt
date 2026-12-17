@@ -217,12 +217,17 @@ class PlaybackService : MediaLibraryService() {
 
     private fun selectedUri(uri: Uri): Uri = startupToken(uri)?.let { startupSelections[it]?.selected } ?: uri
 
+    private var videoSwitchJob: Job? = null
+
     /**
      * Puts the playing song [id] onto its music video, or back onto its audio, where it stands.
      * Nothing happens unless [id] is the song playing, nor onto a video with music videos off.
      */
     private fun switchVideo(id: String, on: Boolean) {
-        if (on && !AppSettings.playback.value.videoModeEnabled) return
+        if (on && !AppSettings.playback.value.videoModeEnabled) {
+            PlaybackRequests.rejectVideoMode(id)
+            return
+        }
         val player = mediaSession?.player as? ExoPlayer ?: return
         val item = player.currentMediaItem ?: return
         if (item.mediaId != id) return
@@ -230,29 +235,57 @@ class PlaybackService : MediaLibraryService() {
         // must not even touch the remembered rendition, let alone
         // build the item again.
         val alreadyVideo = item.localConfiguration?.uri?.let { isVideoUri(it) || isVideoOnlyUri(it) } == true
-        if (on == alreadyVideo) return
-        val uri = if (on) {
-            val currentUri = item.localConfiguration?.uri?.let(::withoutStartup) ?: trackUri(id)
+        if (!on) {
+            videoSwitchJob?.cancel()
+            if (!alreadyVideo) return
+            if (videoModeSongId == id) videoModeSongId = null
+            val uri = audioUriFor(id).also { if (videoAudioStash?.first == id) videoAudioStash = null }
+            if (item.localConfiguration?.uri == uri) return
+            val index = player.currentMediaItemIndex
+            val position = player.currentPosition
+            val playing = player.playWhenReady
+            swappingTo = id
+            scope.launch { delay(4_000); if (swappingTo == id) swappingTo = null }
+            player.replaceMediaItem(index, item.buildUpon().setUri(uri).build())
+            if (position > 0) player.seekTo(index, position)
+            player.prepare()
+            if (playing) player.play()
+            return
+        }
+        if (alreadyVideo) return
+        val chosenHeight = videoHeightFor(id)
+        videoSwitchJob?.cancel()
+        videoSwitchJob = scope.launch {
+            // Resolve the video stream off ExoPlayer's loader thread while audio keeps playing,
+            // so slow or failing video extraction never freezes playback in STATE_BUFFERING.
+            val resolved = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                withContext(Dispatchers.IO) { StreamResolver.resolveVideo(id, chosenHeight) }
+            }
+            val currentPlayer = mediaSession?.player as? ExoPlayer ?: return@launch
+            val currentItem = currentPlayer.currentMediaItem ?: return@launch
+            if (currentItem.mediaId != id || !AppSettings.playback.value.videoModeEnabled) return@launch
+            val nowVideo = currentItem.localConfiguration?.uri?.let { isVideoUri(it) || isVideoOnlyUri(it) } == true
+            if (nowVideo) return@launch
+            if (resolved == null) {
+                Log.w(TAG, "Video stream unavailable for $id; keeping audio")
+                PlaybackRequests.rejectVideoMode(id)
+                PlaybackRequests.report("Video couldn't load on this connection; playing audio")
+                return@launch
+            }
+            val currentUri = currentItem.localConfiguration?.uri?.let(::withoutStartup) ?: trackUri(id)
             videoAudioStash = id to (selectedAudioUris[id] ?: currentUri)
             videoModeSongId = id
-            videoStreamUri(id, height = videoHeightFor(id))
-        } else {
-            if (videoModeSongId == id) videoModeSongId = null
-            audioUriFor(id).also { if (videoAudioStash?.first == id) videoAudioStash = null }
+            val uri = videoStreamUri(id, height = chosenHeight)
+            val index = currentPlayer.currentMediaItemIndex
+            val position = currentPlayer.currentPosition
+            val playing = currentPlayer.playWhenReady
+            swappingTo = id
+            scope.launch { delay(4_000); if (swappingTo == id) swappingTo = null }
+            currentPlayer.replaceMediaItem(index, currentItem.buildUpon().setUri(uri).build())
+            if (position > 0) currentPlayer.seekTo(index, position)
+            currentPlayer.prepare()
+            if (playing) currentPlayer.play()
         }
-        if (item.localConfiguration?.uri == uri) return
-        // A rendition swap like the quality switch's own: the position
-        // and play state are carried across by hand, because replacing
-        // the playing item drops the playhead to its start.
-        val index = player.currentMediaItemIndex
-        val position = player.currentPosition
-        val playing = player.playWhenReady
-        swappingTo = id
-        scope.launch { delay(4_000); if (swappingTo == id) swappingTo = null }
-        player.replaceMediaItem(index, item.buildUpon().setUri(uri).build())
-        if (position > 0) player.seekTo(index, position)
-        player.prepare()
-        if (playing) player.play()
     }
 
     /**
@@ -3878,6 +3911,15 @@ class PlaybackService : MediaLibraryService() {
      * [MAX_VIDEO_STEPS] a song — a connection that can't hold the lightest
      * useful picture won't be fixed by another swap.
      */
+    private fun sameVideoAttempt(player: ExoPlayer, mediaId: String, expectedUri: Uri): Boolean {
+        val current = player.currentMediaItem ?: return false
+        if (current.mediaId != mediaId) return false
+        val curUri = current.localConfiguration?.uri ?: return false
+        return (isVideoUri(curUri) || isVideoOnlyUri(curUri)) &&
+            videoStepOf(curUri) == videoStepOf(expectedUri) &&
+            videoHeightOf(curUri) == videoHeightOf(expectedUri)
+    }
+
     private fun watchVideoStall(state: Int) {
         videoStallJob?.cancel()
         if (state != Player.STATE_BUFFERING) return
@@ -3892,7 +3934,7 @@ class PlaybackService : MediaLibraryService() {
         videoStallJob = scope.launch {
             delay(waitMs)
             if (player.playbackState != Player.STATE_BUFFERING || !player.playWhenReady) return@launch
-            if (player.currentMediaItem?.localConfiguration?.uri != uri || kotlin.math.abs(player.currentPosition - at) > 1_000) return@launch
+            if (!sameVideoAttempt(player, item.mediaId, uri) || kotlin.math.abs(player.currentPosition - at) > 1_000) return@launch
             if (chosenHeight > 0) {
                 Log.w(TAG, "Music video for ${item.mediaId} stalled at ${chosenHeight}p after ${waitMs}ms; trying Auto")
                 autoVideoOnly += item.mediaId
@@ -3926,7 +3968,7 @@ class PlaybackService : MediaLibraryService() {
             // No lighter rung left: allow a brief grace period before falling back to audio so the spinner never locks forever.
             delay(VIDEO_GIVE_UP_MS)
             if (player.playbackState != Player.STATE_BUFFERING || !player.playWhenReady) return@launch
-            if (player.currentMediaItem?.localConfiguration?.uri != uri || kotlin.math.abs(player.currentPosition - at) > 1_000) return@launch
+            if (!sameVideoAttempt(player, item.mediaId, uri) || kotlin.math.abs(player.currentPosition - at) > 1_000) return@launch
             Log.w(TAG, "Music video for ${item.mediaId} remained stalled after step-downs; falling back to audio")
             recoverVideoToAudio(player, item, item.mediaId, uri)
             PlaybackRequests.report("Video couldn't load on this connection; playing audio")

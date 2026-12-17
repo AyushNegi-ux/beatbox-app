@@ -18,9 +18,9 @@ class UpdateLockTest {
         assertEquals(0, UpdateLock.behind(published, "1.1.0"))
     }
 
-    @Test fun twoBehindIsStillAllowedThreeIsNot() {
-        assert(UpdateLock.behind(published, "1.0.1") <= UpdateLock.MAX_BEHIND)
-        assert(UpdateLock.behind(published, "0.4.18") > UpdateLock.MAX_BEHIND)
+    @Test fun anyNewerReleaseIsRequired() {
+        assert(UpdateLock.behind(published, "1.0.3") <= UpdateLock.MAX_BEHIND)
+        assert(UpdateLock.behind(published, "1.0.2") > UpdateLock.MAX_BEHIND)
     }
 
     @Test fun aReleaseListedTwiceCountsOnce() {

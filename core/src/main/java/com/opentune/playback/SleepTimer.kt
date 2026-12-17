@@ -142,4 +142,12 @@ object PlaybackRequests {
     fun setVideoQuality(videoId: String) {
         _videoQuality.tryEmit(videoId)
     }
+
+    private val _videoRejected = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 2)
+    /** A music-video switch that could not load and stayed on audio, so the toggle settles back off. */
+    val videoRejected: kotlinx.coroutines.flow.SharedFlow<String> = _videoRejected
+
+    fun rejectVideoMode(videoId: String) {
+        _videoRejected.tryEmit(videoId)
+    }
 }

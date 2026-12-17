@@ -32,10 +32,10 @@ import okhttp3.Request
  */
 object UpdateLock {
     /** How many releases the installed version may trail the newest one by. */
-    const val MAX_BEHIND = 2
+    const val MAX_BEHIND = 0
     private const val SITE_LIST = "https://ayushnegi-ux.github.io/beatbox-app/releases.json"
     private const val API_LIST = "https://api.github.com/repos/AyushNegi-ux/beatbox-app/releases?per_page=20"
-    private const val EVERY_MS = 60L * 60 * 1000
+    private const val EVERY_MS = 5L * 60 * 1000
     private const val PREFS = "update-lock"
     private const val K_VERSIONS = "versions"
     private const val K_LATEST = "latest"
@@ -69,7 +69,7 @@ object UpdateLock {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         if (!force && now - prefs.getLong(K_CHECKED, 0) < EVERY_MS) return@withContext
-        val list = runCatching { fetch(SITE_LIST) }.getOrNull()
+        val list = runCatching { fetch("$SITE_LIST?t=$now", forceNetwork = true) }.getOrNull()
             ?: runCatching { fetch(API_LIST) }.onFailure { Log.w(TAG, "Couldn't read the releases: ${it.message}") }.getOrNull()
             ?: return@withContext
         val releases = list.mapNotNull { it as? JsonObject }
@@ -98,8 +98,14 @@ object UpdateLock {
         _required.value = latest?.takeIf { count > MAX_BEHIND && UpdateCheck.isNewer(it.version, BuildConfig.VERSION_NAME) }
     }
 
-    private fun fetch(url: String): JsonArray =
-        Http.client.newCall(Request.Builder().url(url).header("Accept", "application/vnd.github+json").build()).execute().use { r ->
+    private fun fetch(url: String, forceNetwork: Boolean = false): JsonArray =
+        Http.client.newCall(
+            Request.Builder()
+                .url(url)
+                .header("Accept", "application/vnd.github+json")
+                .apply { if (forceNetwork) cacheControl(okhttp3.CacheControl.FORCE_NETWORK) }
+                .build()
+        ).execute().use { r ->
             if (!r.isSuccessful) throw java.io.IOException("$url answered ${r.code}")
             json.parseToJsonElement(r.body?.string().orEmpty()).jsonArray
         }

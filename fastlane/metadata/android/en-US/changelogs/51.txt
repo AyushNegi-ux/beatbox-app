@@ -1,0 +1,4 @@
+• Frosted Liquid Glass UI, Classic/Poster/Material/Vinyl/Cassette/Halo/Polaroid players, and synced translated lyrics.
+• Fixed music-to-video switching by resolving video streams off the player thread with clean stall recovery.
+• Mandatory in-app update enforcement and remote maintenance lock/notification support.
+• Hi-Res playback, 15-band EQ, AutoMix, Connect, and Listen Together.

@@ -191,6 +191,7 @@ class MainActivity : ComponentActivity(), PipHost {
                             while (onScreen) {
                                 kotlinx.coroutines.delay(20_000L)
                                 com.opentune.data.MaintenanceCheck.refresh(this@MainActivity)
+                                com.opentune.data.UpdateLock.refresh(this@MainActivity)
                             }
                         }
                         LaunchedEffect(maintenance.enabled, isPlaying) {
@@ -207,7 +208,14 @@ class MainActivity : ComponentActivity(), PipHost {
                             // More than two releases behind, the app is only its update screen until it's updated.
                             val required by com.opentune.data.UpdateLock.required.collectAsState()
                             val behind by com.opentune.data.UpdateLock.behind.collectAsState()
-                            LaunchedEffect(required) { if (required != null && vm.isPlaying.value) vm.togglePlayPause() }
+                            LaunchedEffect(required) {
+                                if (required != null) {
+                                    vm.player.pause()
+                                    if (isPlaying && com.opentune.data.connect.Connect.controlling.value != null) {
+                                        com.opentune.data.connect.Connect.togglePlayPause()
+                                    }
+                                }
+                            }
                             if (required != null) com.opentune.ui.settings.UpdateRequiredScreen(required!!, behind) else {
                                 // A fresh install's welcome comes first; Home, built after it, starts from the picks.
                                 androidx.compose.animation.AnimatedContent(
@@ -300,8 +308,8 @@ class MainActivity : ComponentActivity(), PipHost {
         lifecycleScope.launchWhenStarted {
             com.opentune.data.addons.AddonRefresh.refresh()
         }
-        // Whether this version is still allowed to run (UpdateLock), at most once an hour.
-        lifecycleScope.launch { com.opentune.data.UpdateLock.refresh(this@MainActivity) }
+        // Whether this version is still allowed to run (UpdateLock), checked on every open.
+        lifecycleScope.launch { com.opentune.data.UpdateLock.refresh(this@MainActivity, force = true) }
         // Remote maintenance switch: checked on every foreground entry so blocking applies at once.
         lifecycleScope.launch { com.opentune.data.MaintenanceCheck.refresh(this@MainActivity) }
         // Playlist changes that couldn't reach YouTube Music last time try again.
