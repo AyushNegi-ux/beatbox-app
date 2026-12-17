@@ -105,4 +105,11 @@ class ChunkedDataSourceTest {
         assertArrayEquals(file, readAll(pieces, DataSpec(Uri.parse("opentune://track/x"))))
         assertEquals(listOf(0L to C.LENGTH_UNSET.toLong()), server.asked)
     }
+
+    @Test fun adaptiveVideoOnlyAndExternalStreamsUseBoundedChunks() {
+        org.junit.Assert.assertTrue(shouldChunkStream(videoOnlyUri("abc")))
+        org.junit.Assert.assertTrue(shouldChunkStream(videoOnlyUri("abc", step = 1, height = 720)))
+        org.junit.Assert.assertTrue(shouldChunkStream(externalStreamUri("abc", "saavn")))
+        org.junit.Assert.assertFalse(shouldChunkStream(trackUri("abc")))
+    }
 }

@@ -225,6 +225,7 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun switchVideo(id: String, on: Boolean) {
         if (on && !AppSettings.playback.value.videoModeEnabled) {
+            if (PlaybackRequests.videoSwitchPendingId == id) PlaybackRequests.videoSwitchPendingId = null
             PlaybackRequests.rejectVideoMode(id)
             return
         }
@@ -236,68 +237,97 @@ class PlaybackService : MediaLibraryService() {
         // build the item again.
         val alreadyVideo = item.localConfiguration?.uri?.let { isVideoUri(it) || isVideoOnlyUri(it) } == true
         if (!on) {
+            if (PlaybackRequests.videoSwitchPendingId == id) PlaybackRequests.videoSwitchPendingId = null
             videoSwitchJob?.cancel()
             if (!alreadyVideo) return
             if (videoModeSongId == id) videoModeSongId = null
             val uri = audioUriFor(id).also { if (videoAudioStash?.first == id) videoAudioStash = null }
             if (item.localConfiguration?.uri == uri) return
-            val index = player.currentMediaItemIndex
-            val position = player.currentPosition
-            val playing = player.playWhenReady
-            swappingTo = id
-            scope.launch { delay(4_000); if (swappingTo == id) swappingTo = null }
-            player.replaceMediaItem(index, item.buildUpon().setUri(uri).build())
-            if (position > 0) player.seekTo(index, position)
-            player.prepare()
-            if (playing) player.play()
+            replaceVideoMediaItem(player, player.currentMediaItemIndex, item, uri, player.currentPosition, player.playWhenReady)
             return
         }
-        if (alreadyVideo) return
+        if (alreadyVideo) {
+            if (PlaybackRequests.videoSwitchPendingId == id) PlaybackRequests.videoSwitchPendingId = null
+            return
+        }
         val chosenHeight = videoHeightFor(id)
+        PlaybackRequests.videoSwitchPendingId = id
         videoSwitchJob?.cancel()
         videoSwitchJob = scope.launch {
-            // Resolve the video stream off ExoPlayer's loader thread while audio keeps playing,
-            // so slow or failing video extraction never freezes playback in STATE_BUFFERING.
-            val resolved = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
-                withContext(Dispatchers.IO) { StreamResolver.resolveVideo(id, chosenHeight) }
+            try {
+                // Resolve the video stream off ExoPlayer's loader thread while audio keeps playing,
+                // so slow or failing video extraction never freezes playback in STATE_BUFFERING.
+                val resolved = kotlinx.coroutines.withTimeoutOrNull(18_000L) {
+                    withContext(Dispatchers.IO) { StreamResolver.resolveVideo(id, chosenHeight) }
+                }
+                val currentPlayer = mediaSession?.player as? ExoPlayer ?: return@launch
+                val currentItem = currentPlayer.currentMediaItem ?: return@launch
+                if (currentItem.mediaId != id || !AppSettings.playback.value.videoModeEnabled) return@launch
+                val nowVideo = currentItem.localConfiguration?.uri?.let { isVideoUri(it) || isVideoOnlyUri(it) } == true
+                if (nowVideo) return@launch
+                if (resolved == null) {
+                    Log.w(TAG, "Video stream unavailable for $id; keeping audio")
+                    PlaybackRequests.rejectVideoMode(id)
+                    PlaybackRequests.report("Video couldn't load on this connection; playing audio")
+                    return@launch
+                }
+                val currentUri = currentItem.localConfiguration?.uri?.let(::withoutStartup) ?: trackUri(id)
+                val stashedAudio = if (externalStreamKeyOf(currentUri) != null || isUpgradedUri(currentUri)) {
+                    currentUri
+                } else {
+                    selectedAudioUris[id] ?: currentUri
+                }
+                videoAudioStash = id to stashedAudio
+                videoModeSongId = id
+                val uri = videoStreamUri(id, height = chosenHeight)
+                replaceVideoMediaItem(
+                    currentPlayer,
+                    currentPlayer.currentMediaItemIndex,
+                    currentItem,
+                    uri,
+                    currentPlayer.currentPosition,
+                    currentPlayer.playWhenReady,
+                )
+            } finally {
+                if (PlaybackRequests.videoSwitchPendingId == id) PlaybackRequests.videoSwitchPendingId = null
             }
-            val currentPlayer = mediaSession?.player as? ExoPlayer ?: return@launch
-            val currentItem = currentPlayer.currentMediaItem ?: return@launch
-            if (currentItem.mediaId != id || !AppSettings.playback.value.videoModeEnabled) return@launch
-            val nowVideo = currentItem.localConfiguration?.uri?.let { isVideoUri(it) || isVideoOnlyUri(it) } == true
-            if (nowVideo) return@launch
-            if (resolved == null) {
-                Log.w(TAG, "Video stream unavailable for $id; keeping audio")
-                PlaybackRequests.rejectVideoMode(id)
-                PlaybackRequests.report("Video couldn't load on this connection; playing audio")
-                return@launch
-            }
-            val currentUri = currentItem.localConfiguration?.uri?.let(::withoutStartup) ?: trackUri(id)
-            videoAudioStash = id to (selectedAudioUris[id] ?: currentUri)
-            videoModeSongId = id
-            val uri = videoStreamUri(id, height = chosenHeight)
-            val index = currentPlayer.currentMediaItemIndex
-            val position = currentPlayer.currentPosition
-            val playing = currentPlayer.playWhenReady
-            swappingTo = id
-            scope.launch { delay(4_000); if (swappingTo == id) swappingTo = null }
-            currentPlayer.replaceMediaItem(index, currentItem.buildUpon().setUri(uri).build())
-            if (position > 0) currentPlayer.seekTo(index, position)
-            currentPlayer.prepare()
-            if (playing) currentPlayer.play()
         }
     }
 
     /**
+     * Replaces [index]'s [item] in place with [uri] at [position] and re-arms
+     * [watchVideoStall] *after* [seekTo] so stall detection tracks the post-seek
+     * playhead rather than aborting when `replaceMediaItem` briefly resets to 0.
+     */
+    private fun replaceVideoMediaItem(
+        player: ExoPlayer,
+        index: Int,
+        item: MediaItem,
+        uri: Uri,
+        position: Long,
+        playing: Boolean,
+        beforeSeek: (() -> Unit)? = null,
+    ) {
+        swappingTo = item.mediaId
+        scope.launch { delay(4_000); if (swappingTo == item.mediaId) swappingTo = null }
+        player.replaceMediaItem(index, item.buildUpon().setUri(uri).setMimeType(null).build())
+        beforeSeek?.invoke()
+        if (position > 0) player.seekTo(index, position)
+        player.prepare()
+        if (playing) player.play()
+        watchVideoStall(player.playbackState)
+    }
+
+    /**
      * The one address a song's audio plays from, whichever mode shows it:
-     * the rendition it was on when video mode took over, else the best
-     * external rendition on record for it, else its plain track address.
+     * the rendition it was on when video mode took over, else the settled
+     * startup/upgraded stream, else any cached external rendition or track URI.
      */
     private fun audioUriFor(id: String): Uri {
         val stashed = videoAudioStash?.takeIf { it.first == id }?.second
-        if (stashed != null && externalStreamKeyOf(selectedUri(stashed)) != null) return stashed
-        ExternalStreams.cached(id)?.let { return externalStreamUri(id, it.key) }
+        if (stashed != null && (externalStreamKeyOf(selectedUri(stashed)) != null || isUpgradedUri(selectedUri(stashed)))) return stashed
         selectedAudioUris[id]?.let { return it }
+        ExternalStreams.cached(id)?.let { return externalStreamUri(id, it.key) }
         return stashed ?: trackUri(id)
     }
 
@@ -318,13 +348,14 @@ class PlaybackService : MediaLibraryService() {
         if (isVideoUri(uri) || isVideoOnlyUri(uri)) return
         if (crossfade?.blending == true) return
         healingVideoTo = id
-        val index = player.currentMediaItemIndex
-        val position = player.currentPosition
-        val playing = player.playWhenReady
-        player.replaceMediaItem(index, item.buildUpon().setUri(videoStreamUri(id, height = videoHeightFor(id))).build())
-        if (position > 0) player.seekTo(index, position)
-        player.prepare()
-        if (playing) player.play()
+        replaceVideoMediaItem(
+            player,
+            player.currentMediaItemIndex,
+            item,
+            videoStreamUri(id, height = videoHeightFor(id)),
+            player.currentPosition,
+            player.playWhenReady,
+        )
     }
 
     /**
@@ -424,7 +455,7 @@ class PlaybackService : MediaLibraryService() {
                     // over it. One item to the queue and the seek bar; two
                     // streams underneath, started together.
                     val audioSide = this.createMediaSource(mediaItem.buildUpon().setUri(audioUriFor(id)).build())
-                    val picture = mediaItem.buildUpon().setUri(videoOnlyUri(id, videoStepOf(uri), videoHeightOf(uri))).build()
+                    val picture = mediaItem.buildUpon().setUri(videoOnlyUri(id, videoStepOf(uri), videoHeightOf(uri))).setMimeType(null).build()
                     // An art track's picture is its linked music video, without the stretches of it
                     // that aren't the song, so the two run in step; cut where the song ends.
                     val link = StreamResolver.videoLinkOf(id)
@@ -839,15 +870,14 @@ class PlaybackService : MediaLibraryService() {
                 autoVideoOnly.remove(id)
                 val height = videoHeightFor(id)
                 if (videoHeightOf(uri) == height) return@collect
-                val index = player.currentMediaItemIndex
-                val position = player.currentPosition
-                val playing = player.playWhenReady
-                swappingTo = id
-                launch { delay(4_000); if (swappingTo == id) swappingTo = null }
-                player.replaceMediaItem(index, item.buildUpon().setUri(videoStreamUri(id, height = height)).build())
-                if (position > 0) player.seekTo(index, position)
-                player.prepare()
-                if (playing) player.play()
+                replaceVideoMediaItem(
+                    player,
+                    player.currentMediaItemIndex,
+                    item,
+                    videoStreamUri(id, height = height),
+                    player.currentPosition,
+                    player.playWhenReady,
+                )
             }
         }
         scope.launch { guardQuality() }
@@ -1710,6 +1740,7 @@ class PlaybackService : MediaLibraryService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             nowPlayingId = mediaItem?.mediaId
             if (mediaItem?.mediaId != videoModeSongId) videoModeSongId = null
+            if (mediaItem?.mediaId != PlaybackRequests.videoSwitchPendingId) PlaybackRequests.videoSwitchPendingId = null
             // A video picked to play as a video (a Home video card): onto its picture as it starts.
             PlaybackRequests.takeStartAsVideo(mediaItem?.mediaId)?.let { id -> scope.launch { switchVideo(id, true) } }
             refreshArtistCredit(mediaItem)
@@ -1772,6 +1803,19 @@ class PlaybackService : MediaLibraryService() {
                 if (listenSince < 0) listenSince = SystemClock.elapsedRealtime()
             } else {
                 pauseListen()
+            }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            val player = mediaSession?.player as? ExoPlayer ?: return
+            if (player.playbackState == Player.STATE_BUFFERING &&
+                (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_INTERNAL)
+            ) {
+                watchVideoStall(Player.STATE_BUFFERING)
             }
         }
 
@@ -3025,6 +3069,7 @@ class PlaybackService : MediaLibraryService() {
             }
             PlaybackRequests.soundingPosition = null
             if (smooth) rampVolume(player, level, SWAP_RISE_MS)
+            next.localConfiguration?.uri?.let(::withoutStartup)?.let { selectedAudioUris[id] = it }
             // Only now does the label say the better quality: it's what's heard.
             updateExternalStats()
             Log.d(TAG, "Swapped $id to ${streamName(id, next.localConfiguration!!.uri)} at ${position}ms")
@@ -3939,29 +3984,30 @@ class PlaybackService : MediaLibraryService() {
                 Log.w(TAG, "Music video for ${item.mediaId} stalled at ${chosenHeight}p after ${waitMs}ms; trying Auto")
                 autoVideoOnly += item.mediaId
                 StreamResolver.forgetVideo(item.mediaId)
-                val index = player.currentMediaItemIndex
-                val playing = player.playWhenReady
-                swappingTo = item.mediaId
-                launch { delay(4_000); if (swappingTo == item.mediaId) swappingTo = null }
-                player.replaceMediaItem(index, item.buildUpon().setUri(videoStreamUri(item.mediaId)).setMimeType(null).build())
-                if (at > 0) player.seekTo(index, at)
-                player.prepare()
-                if (playing) player.play()
+                replaceVideoMediaItem(
+                    player,
+                    player.currentMediaItemIndex,
+                    item,
+                    videoStreamUri(item.mediaId),
+                    at,
+                    player.playWhenReady,
+                )
                 PlaybackRequests.report(com.opentune.i18n.Tr.f("The video stalled at {0}, so it's back on Auto", "${chosenHeight}p"))
                 return@launch
             }
             if (videoStepOf(uri) < MAX_VIDEO_STEPS && StreamResolver.stepDownVideo(item.mediaId)) {
                 Log.w(TAG, "Music video for ${item.mediaId} stalled for ${waitMs}ms at ${at}ms; stepping its picture down")
-                val index = player.currentMediaItemIndex
-                val playing = player.playWhenReady
-                swappingTo = item.mediaId
-                launch { delay(4_000); if (swappingTo == item.mediaId) swappingTo = null }
-                player.replaceMediaItem(index, item.buildUpon().setUri(videoStreamUri(item.mediaId, videoStepOf(uri) + 1)).build())
-                updateExternalStats()
-                applyLoudness()
-                if (at > 0) player.seekTo(index, at)
-                player.prepare()
-                if (playing) player.play()
+                replaceVideoMediaItem(
+                    player,
+                    player.currentMediaItemIndex,
+                    item,
+                    videoStreamUri(item.mediaId, videoStepOf(uri) + 1),
+                    at,
+                    player.playWhenReady,
+                ) {
+                    updateExternalStats()
+                    applyLoudness()
+                }
                 PlaybackRequests.report("The video kept stopping, so its quality stepped down to match the connection")
                 return@launch
             }
@@ -3977,6 +4023,7 @@ class PlaybackService : MediaLibraryService() {
 
     /** Returns a failing or perpetually stalled music-video item to its audio stream at the same position. */
     private fun recoverVideoToAudio(player: ExoPlayer, item: MediaItem, mediaId: String, uri: Uri? = item.localConfiguration?.uri) {
+        if (PlaybackRequests.videoSwitchPendingId == mediaId) PlaybackRequests.videoSwitchPendingId = null
         StreamResolver.forgetVideo(mediaId)
         val cache = AudioCache.get(this)
         val chosenHeight = uri?.let(::videoHeightOf) ?: 0
@@ -3991,17 +4038,17 @@ class PlaybackService : MediaLibraryService() {
         if (videoModeSongId == mediaId) videoModeSongId = null
         val back = audioUriFor(mediaId)
         if (videoAudioStash?.first == mediaId) videoAudioStash = null
-        val index = player.currentMediaItemIndex
-        val position = player.currentPosition
-        val playing = player.playWhenReady
-        swappingTo = mediaId
-        scope.launch { delay(4_000); if (swappingTo == mediaId) swappingTo = null }
-        player.replaceMediaItem(index, item.buildUpon().setUri(back).setMimeType(null).build())
-        updateExternalStats()
-        applyLoudness()
-        if (position > 0) player.seekTo(index, position)
-        player.prepare()
-        if (playing) player.play()
+        replaceVideoMediaItem(
+            player,
+            player.currentMediaItemIndex,
+            item,
+            back,
+            player.currentPosition,
+            player.playWhenReady,
+        ) {
+            updateExternalStats()
+            applyLoudness()
+        }
     }
 
     /** The stream the song last switched from, to go back to if the new one fails. */
@@ -4121,12 +4168,14 @@ class PlaybackService : MediaLibraryService() {
             StreamResolver.forgetVideo(mediaId)
             val cache = AudioCache.get(this)
             scope.launch(Dispatchers.IO) { runCatching { cacheKeyOf(videoOnlyUri(mediaId, height = chosenHeight))?.let(cache::removeResource) } }
-            val index = player.currentMediaItemIndex
-            val position = player.currentPosition
-            swappingTo = mediaId
-            player.replaceMediaItem(index, item.buildUpon().setUri(videoStreamUri(mediaId)).setMimeType(null).build())
-            player.seekTo(index, position)
-            player.prepare()
+            replaceVideoMediaItem(
+                player,
+                player.currentMediaItemIndex,
+                item,
+                videoStreamUri(mediaId),
+                player.currentPosition,
+                player.playWhenReady,
+            )
             PlaybackRequests.report(com.opentune.i18n.Tr.f("The video couldn't play at {0}, so it's back on Auto", "${chosenHeight}p"))
             return
         }
@@ -4325,13 +4374,13 @@ class PlaybackService : MediaLibraryService() {
         const val STALL_FALLBACK_MS = 6_000L
         const val STALL_MIN_POSITION_MS = 3_000L
         /** Stuck buffering this long at startup or after seek, a music video steps down. */
-        const val VIDEO_INITIAL_STALL_MS = 10_000L
+        const val VIDEO_INITIAL_STALL_MS = 6_000L
         /** Stuck buffering this long mid-song, a music video's picture steps down a rung. */
-        const val VIDEO_STALL_MS = 6_000L
+        const val VIDEO_STALL_MS = 5_000L
         /** Final grace wait at the lowest rung before dropping back to audio. */
-        const val VIDEO_GIVE_UP_MS = 4_000L
+        const val VIDEO_GIVE_UP_MS = 3_000L
         /** How many times one song's picture may step down after stalls. */
-        const val MAX_VIDEO_STEPS = 2
+        const val MAX_VIDEO_STEPS = 1
         const val FAR_BUFFER_MS = 15 * 60 * 1000
         const val FAR_BUFFER_BYTES = 48 * 1024 * 1024
         /** How far ahead a stream that a FLAC may replace is fetched; past the 30 s the player wants at least. */

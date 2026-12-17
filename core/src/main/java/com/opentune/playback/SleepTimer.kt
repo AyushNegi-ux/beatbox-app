@@ -112,6 +112,9 @@ object PlaybackRequests {
         _videoMode.tryEmit(videoId to on)
     }
 
+    /** Song whose async music-video resolve/switch is currently in flight in PlaybackService. */
+    @Volatile var videoSwitchPendingId: String? = null
+
     private class StartAsVideo(val videoId: String, val at: Long)
     @Volatile private var startAsVideo: StartAsVideo? = null
 

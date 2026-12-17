@@ -115,4 +115,10 @@ class VideoQualityTest {
         assertEquals("abc:video:s1:h720", cacheKeyOf(videoOnlyUri("abc", step = 1, height = 720)))
         assertEquals(0, videoHeightOf(Uri.parse("https://example.com/x?vh=720")))
     }
+
+    @Test fun stepDownAndForgetVideoTargetResolvesIdWithoutCache() {
+        assertEquals("track123", StreamResolver.videoTargetId("track123"))
+        org.junit.Assert.assertFalse(StreamResolver.stepDownVideo("track123"))
+        StreamResolver.forgetVideo("track123")
+    }
 }

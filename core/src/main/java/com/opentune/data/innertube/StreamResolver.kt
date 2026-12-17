@@ -127,6 +127,21 @@ object StreamResolver {
         PlayerClient.ANDROID,
     )
 
+    /**
+     * Clients asked for adaptive music videos: video-capable identities first so
+     * [PlayerClient.ANDROID_MUSIC] (audio-first) does not add round trips or get
+     * falsely stood down for audio when a track carries no video formats on it.
+     */
+    private val VIDEO_CLIENTS = listOf(
+        PlayerClient.TVHTML5,
+        PlayerClient.ANDROID_VR,
+        PlayerClient.ANDROID_VR_LEGACY,
+        PlayerClient.IOS,
+        PlayerClient.IOS_RECENT,
+        PlayerClient.ANDROID_MUSIC,
+        PlayerClient.ANDROID,
+    )
+
     /** NewPipe needs a Downloader; reuse the app's single OkHttp client. */
     private class OkHttpDownloader : Downloader() {
         override fun execute(request: Request): Response {
@@ -354,7 +369,7 @@ object StreamResolver {
     suspend fun resolveVideo(videoId: String, cap: Int = VideoQuality.AUTO): String? {
         init
         if (!links.containsKey(videoId) && freshVideoUrl(videoId) == null && artTracks[videoId] != false) {
-            if (isArtTrack(videoId) == true && artSongs.containsKey(videoId)) linkVideo(videoId)
+            if (isArtTrack(videoId) == true) linkVideo(videoId)
         }
         // An art track's picture is its linked music video's.
         links[videoId]?.let { return resolveVideo(it.videoId, cap) }
@@ -375,26 +390,53 @@ object StreamResolver {
         // the walk's probes are raw network calls, and a main-thread caller
         // would have every one of them killed and conclude nothing is usable.
         val picked = withContext(Dispatchers.IO) {
-            val x = innerTubeXVideo(videoId, ceiling, cap)
-            if (x != null) x.url to x.kbps
-            else playerStream(videoId, select = { response ->
-                rememberVideo(response)
-                rankVideoForPlayback(response, ceiling, cap)
-            })?.let { it.url to it.kbps }
+            resolveVideoUncached(videoId, ceiling, cap)
         } ?: return null
-        videoUrls[videoId] = Resolved(picked.first, SystemClock.elapsedRealtime())
-        videoKbps[videoId] = picked.second
-        videoCaps[videoId] = cap
+        rememberResolvedVideo(videoId, picked.first, picked.second, cap)
         VideoAvailability.remember(videoId, true)
         return picked.first
     }
+
+    private suspend fun resolveVideoUncached(
+        videoId: String,
+        ceiling: Int,
+        cap: Int,
+        onWalkResponse: (JsonObject) -> Unit = {},
+    ): Pair<String, Int>? {
+        val preferWalk = videoId in videoPreferWalk || engine == Engine.OWN
+        val itx: suspend () -> Pair<String, Int>? = {
+            innerTubeXVideo(videoId, ceiling, cap)?.also { videoFromItx += videoId; videoPreferWalk -= videoId }
+                ?.let { it.url to it.kbps }
+        }
+        val own: suspend () -> Pair<String, Int>? = {
+            playerStream(
+                videoId,
+                clients = VIDEO_CLIENTS,
+                expectVideo = true,
+                select = { response ->
+                    onWalkResponse(response)
+                    rememberVideo(response)
+                    rankVideoForPlayback(response, ceiling, cap)
+                },
+            )?.also { videoFromItx -= videoId }?.let { it.url to it.kbps }
+        }
+        return if (preferWalk) own() ?: itx() else itx() ?: own()
+    }
+
+    private fun rememberResolvedVideo(videoId: String, url: String, kbps: Int, cap: Int) {
+        videoUrls[videoId] = Resolved(url, SystemClock.elapsedRealtime())
+        videoKbps[videoId] = kbps
+        videoCaps[videoId] = cap
+    }
+
+    internal fun videoTargetId(videoId: String): String = links[videoId]?.videoId ?: videoId
 
     /**
      * The sizes [videoId]'s picture can be chosen at: Auto first, then each
      * size it is offered at that this phone can decode, tallest first. Only
      * Auto until a response or an extraction has said what it offers.
      */
-    fun videoChoices(videoId: String): List<Int> = VideoQuality.choices(videoOffers[links[videoId]?.videoId ?: videoId].orEmpty())
+    fun videoChoices(videoId: String): List<Int> = VideoQuality.choices(videoOffers[videoTargetId(videoId)].orEmpty())
 
     /**
      * Forgets [videoId]'s held picture after it failed to play, so the next
@@ -402,9 +444,13 @@ object StreamResolver {
      * connection that needed it hasn't changed.
      */
     fun forgetVideo(videoId: String) {
-        videoUrls.remove(videoId)
-        videoKbps.remove(videoId)
-        videoCaps.remove(videoId)
+        val target = videoTargetId(videoId)
+        for (id in setOf(videoId, target)) {
+            videoUrls.remove(id)
+            videoKbps.remove(id)
+            videoCaps.remove(id)
+            videoFromItx.remove(id)
+        }
     }
 
     /**
@@ -416,9 +462,12 @@ object StreamResolver {
      * fixed by another swap.
      */
     fun stepDownVideo(videoId: String): Boolean {
-        val servedKbps = videoKbps[videoId] ?: return false
-        if (servedKbps <= VIDEO_STEP_FLOOR_KBPS) return false
-        videoStepCaps[videoId] = (servedKbps * 55 / 100).coerceAtLeast(VIDEO_STEP_FLOOR_KBPS)
+        val target = videoTargetId(videoId)
+        val servedKbps = videoKbps[target] ?: videoKbps[videoId] ?: return false
+        val fromItx = target in videoFromItx || videoId in videoFromItx
+        if (servedKbps <= VIDEO_STEP_FLOOR_KBPS && !fromItx) return false
+        videoStepCaps[target] = (servedKbps * 55 / 100).coerceAtLeast(VIDEO_STEP_FLOOR_KBPS)
+        if (fromItx) videoPreferWalk += target
         forgetVideo(videoId)
         return true
     }
@@ -446,9 +495,9 @@ object StreamResolver {
             (if (cap > VideoQuality.AUTO) listOf(cap) else VIDEO_HEIGHTS).map { VideoQuality.heightCap(offers, it) },
         )
         var height = heights.removeFirst()
-        repeat(INNERTUBEX_VIDEO_ATTEMPTS) {
+        repeat(INNERTUBEX_ATTEMPTS + VIDEO_HEIGHTS.size) {
             val found = try {
-                withTimeoutOrNull(INNERTUBEX_VIDEO_TIMEOUT_MS) { InnerTubeXResolver.extractVideo(videoId, skip, height) }
+                withTimeoutOrNull(INNERTUBEX_TIMEOUT_MS) { InnerTubeXResolver.extractVideo(videoId, skip, height) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -459,10 +508,9 @@ object StreamResolver {
             } ?: return null
             rememberOffers(videoId, found)
             if (!VideoDecoders.canPlay(found.mimeType, found.width, found.height)) {
-                // A picture this phone has no decoder for: the walk below ranks the formats
-                // itself and keeps to the ones it can show.
-                TrackLog.w(TAG, "InnerTubeX video for $videoId is ${found.mimeType} at ${found.width}x${found.height}, which this phone can't decode")
-                return null
+                TrackLog.w(TAG, "InnerTubeX video for $videoId is ${found.mimeType} at ${found.width}x${found.height}, which this phone can't decode; trying next client")
+                skip += found.profileId
+                return@repeat
             }
             val rung = VideoQuality.rungOf(found.width, found.height)
             if (cap > VideoQuality.AUTO && rung > cap && videoOffers[videoId].orEmpty().any { VideoQuality.rungOf(it.width, it.height) in 1..cap }) {
@@ -486,9 +534,7 @@ object StreamResolver {
                     return@repeat
                 }
                 TrackLog.d(TAG, "InnerTubeX served video for $videoId via ${found.clientName} at ${found.kbps} kbps, ${rung}p")
-                videoUrls[videoId] = Resolved(found.url, SystemClock.elapsedRealtime())
-                videoKbps[videoId] = found.kbps
-                videoCaps[videoId] = cap
+                rememberResolvedVideo(videoId, found.url, found.kbps, cap)
                 return found
             }
             InnerTubeXResolver.exclude(videoId, found.profileId)
@@ -1103,6 +1149,8 @@ object StreamResolver {
         videoId: String,
         select: (JsonObject) -> List<Format>,
         responses: MutableMap<PlayerClient, JsonObject> = mutableMapOf(),
+        clients: List<PlayerClient> = clientOrder(),
+        expectVideo: Boolean = false,
     ): Stream? {
         // Before anything asks. Without one, the good clients refuse outright
         // and the rest hand back URLs that only *look* like they work — see
@@ -1116,7 +1164,7 @@ object StreamResolver {
         // asked twice for every walk, and there are seven of them.
         val triedSignedIn = mutableSetOf<PlayerClient>()
 
-        for (client in clientOrder()) {
+        for (client in clients) {
             if (isStoodDown(videoId, client)) continue
             val clientStart = SystemClock.elapsedRealtime()
             try {
@@ -1182,8 +1230,8 @@ object StreamResolver {
                 // identical from outside — a `player()` line and then silence.
                 val candidates = select(response)
                 if (candidates.isEmpty()) {
-                    TrackLog.d(TAG, "${client.clientName} offered no usable format for $videoId")
-                    refused(videoId, client)
+                    TrackLog.d(TAG, "${client.clientName} offered no usable ${if (expectVideo) "video " else ""}format for $videoId")
+                    if (!expectVideo) refused(videoId, client)
                     continue
                 }
                 // Down the ladder rather than one shot at the top of it.
@@ -1228,7 +1276,7 @@ object StreamResolver {
                     Probe.OK -> {
                         TrackLog.d(TAG, "resolved $videoId via ${client.clientName} @ ${picked.kbps}kbps")
                         served(client)
-                        preferred = client
+                        if (!expectVideo) preferred = client
                         return Stream(playable, picked.kbps, picked.mimeType)
                     }
                     // The client itself is being refused this track; don't
@@ -1552,6 +1600,12 @@ object StreamResolver {
     private fun freshVideoUrl(videoId: String): String? =
         videoUrls[videoId]?.takeIf { SystemClock.elapsedRealtime() - it.at < URL_TTL_MS }?.url
 
+    /** Tracks whose held video stream came from InnerTubeX, so stall step-downs can switch to the client walk. */
+    private val videoFromItx = ConcurrentHashMap.newKeySet<String>()
+
+    /** Tracks whose step-down prefers the client walk after InnerTubeX stalled mid-playback. */
+    private val videoPreferWalk = ConcurrentHashMap.newKeySet<String>()
+
     /** The bitrate of each held video URL, so [resolveVideo] can tell a held picture is too heavy for the connection now asking and resolve it again under that connection's ceiling. */
     private val videoKbps = ConcurrentHashMap<String, Int>()
 
@@ -1617,22 +1671,15 @@ object StreamResolver {
     private suspend fun checkVideo(videoId: String): Boolean {
         unplayableReason(videoId)?.let { return false }
         val ceiling = AppSettings.videoCeilingKbps()
-        // Asked first, for the same reason as in [resolveVideo]: this
-        // engine's streams are the ones that play in a flagged session.
-        if (innerTubeXVideo(videoId, maxKbps = ceiling) != null) return true
         var answered = false
         var offered = false
-        val stream = playerStream(videoId, select = { response ->
+        val picked = resolveVideoUncached(videoId, ceiling, VideoQuality.AUTO) { response ->
             answered = true
-            rememberVideo(response)
             val allVideoOnly = rankVideoFormats(response).filter { !it.muxed }
             if (allVideoOnly.isNotEmpty()) offered = true
-            rankVideoForPlayback(response, ceiling, VideoQuality.AUTO)
-        })
-        if (stream != null) {
-            videoUrls[videoId] = Resolved(stream.url, SystemClock.elapsedRealtime())
-            videoKbps[videoId] = stream.kbps
-            videoCaps[videoId] = VideoQuality.AUTO
+        }
+        if (picked != null) {
+            rememberResolvedVideo(videoId, picked.first, picked.second, VideoQuality.AUTO)
             return true
         }
         if (answered && !offered) noVideo += videoId
@@ -2260,7 +2307,7 @@ object StreamResolver {
         if (url.toHttpUrlOrNull()?.host?.endsWith("googlevideo.com") != true) return
         // A refused video URL is dropped too, so the next play re-resolves it
         // instead of failing on the same dead address.
-        videoUrls.filterValues { it.url == url }.keys.forEach { videoKbps.remove(it); videoCaps.remove(it) }
+        videoUrls.filterValues { it.url == url }.keys.toList().forEach(::forgetVideo)
         videoUrls.entries.removeAll { it.value.url == url }
         // A URL InnerTubeX minted is its refusal, not one of [CLIENTS]': it
         // excludes that client variant, and the next track starts on our walk.
@@ -2563,14 +2610,8 @@ object StreamResolver {
     /** Client variants InnerTubeX may try per track before the other engine is asked. */
     private const val INNERTUBEX_ATTEMPTS = 3
 
-    /** Attempts allowed when probing video resolutions via InnerTubeX. */
-    private const val INNERTUBEX_VIDEO_ATTEMPTS = 4
-
     /** A cold InnerTubeX start (player solve plus BotGuard) runs to several seconds. */
     private const val INNERTUBEX_TIMEOUT_MS = 15_000L
-
-    /** Faster timeout for video-mode extraction so the player never hangs waiting for a stream. */
-    private const val INNERTUBEX_VIDEO_TIMEOUT_MS = 8_000L
 
     /** Long enough for a freshly minted visitor id to be worth anything, short enough not to be felt. */
     private const val DOWNLOAD_RETRY_MS = 500L

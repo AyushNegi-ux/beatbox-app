@@ -96,6 +96,7 @@ class PlayerConnection(private val context: Context) {
         }
         scope.launch {
             PlaybackRequests.videoRejected.collect { id ->
+                if (PlaybackRequests.videoSwitchPendingId == id) PlaybackRequests.videoSwitchPendingId = null
                 if (_currentSong.value?.videoId == id) _videoMode.value = false
             }
         }
@@ -360,8 +361,9 @@ class PlayerConnection(private val context: Context) {
         // (an upgrade, a recovery) settles the toggle on what is actually playing.
         // A merged video source publishes its first side's item, whose address
         // is the picture-only one, so both video addresses count.
-        _videoMode.value = (mixing?.item ?: player.currentMediaItem)?.localConfiguration?.uri
+        val actualVideo = (mixing?.item ?: player.currentMediaItem)?.localConfiguration?.uri
             ?.let { isVideoUri(it) || isVideoOnlyUri(it) } == true
+        _videoMode.value = actualVideo || (id != null && PlaybackRequests.videoSwitchPendingId == id)
         _videoAvailable.value = AppSettings.playback.value.videoModeEnabled && id?.let { StreamResolver.hasVideo(it) } == true
         // A song served without its response ever being parsed (from the cache,
         // a download) has no answer yet: ask, and light the toggle if it has one.
@@ -567,6 +569,7 @@ class PlayerConnection(private val context: Context) {
         // The service makes the swap on its own player: its rendition swaps
         // (the quality switch's) are the ones that hold, where a controller's
         // replace of the playing item settles back onto the queued item.
+        PlaybackRequests.videoSwitchPendingId = if (on) item.mediaId else null
         PlaybackRequests.setVideoMode(item.mediaId, on)
         _videoMode.value = on
     }

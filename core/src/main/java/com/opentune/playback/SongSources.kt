@@ -45,10 +45,10 @@ internal class SongSources(context: Context) {
         HangUpWhenIdle(RenewingDataSource(refusing.createDataSource(), renew = ExternalStreams::refreshLinkFor, patient = ExternalStreams::isAddonLink))
     }
     private val resolving = ResolvingDataSource.Factory(http, ::resolveTrack)
-    // A FLAC from an external source is fetched in pieces, each as playback nears it (see
-    // ChunkedDataSource); YouTube's own streams are read as before.
+    // External FLAC streams and adaptive YouTube video streams are fetched in 2 MB bounded pieces
+    // so CDN throttling never stalls unbounded reads and seeks stay aligned with what probe() verified.
     private val pieces = DataSource.Factory {
-        ChunkedDataSource(resolving.createDataSource()) { spec -> externalStreamKeyOf(spec.uri) != null }
+        ChunkedDataSource(resolving.createDataSource()) { spec -> shouldChunkStream(spec.uri) }
     }
 
     val cached: CacheDataSource.Factory = CacheDataSource.Factory()
@@ -73,6 +73,10 @@ internal class SongSources(context: Context) {
 
     val routing: DataSource.Factory = SchemeRoutingDataSource.Factory(streams = cached, local = direct)
 }
+
+/** Whether [uri] should be fetched in bounded 2 MB range pieces rather than an unbounded stream request. */
+internal fun shouldChunkStream(uri: Uri): Boolean =
+    externalStreamKeyOf(uri) != null || isVideoOnlyUri(uri)
 
 /** Swaps an `opentune://track/<id>` spec for the stream URL it stands for, with the headers that URL needs. */
 @OptIn(UnstableApi::class)
