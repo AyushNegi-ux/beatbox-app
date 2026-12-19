@@ -31,7 +31,7 @@ android {
         // Android Gradle plugin is moved up; the compiler checks the same thing.
         disable += "Instantiatable"
     }
-    namespace = "com.opentune.core"
+    namespace = "com.beatbox.core"
     ndkVersion = "27.2.12479018"
     externalNativeBuild {
         cmake {

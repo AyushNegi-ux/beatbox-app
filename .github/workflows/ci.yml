@@ -53,7 +53,7 @@ jobs:
           --tests '*PodcastParserTest'
           --tests '*PodcastsTest'
           --tests '*SongCommentsTest'
-          --tests 'com.opentune.data.telegram.*'
+          --tests 'com.beatbox.data.telegram.*'
           --tests '*TelegramDataSourceTest'
       - name: Player and sign-in regression tests
         run: >-

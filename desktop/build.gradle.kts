@@ -25,77 +25,77 @@ val appVersionCode = Regex("""versionCode = (\d+)""").find(appBuild)!!.groupValu
 
 val coreSources = rootProject.file("core/src/main/java")
 val sharedFromCore = listOf(
-    "com/opentune/data/innertube/Innertube.kt",
-    "com/opentune/data/innertube/InnertubeParser.kt",
-    "com/opentune/data/innertube/PlayerClient.kt",
-    "com/opentune/data/innertube/SupportedLocales.kt",
-    "com/opentune/data/podcasts/PodcastParser.kt",
-    "com/opentune/data/podcasts/PodcastModels.kt",
-    "com/opentune/data/Http.kt",
-    "com/opentune/data/DebugLog.kt",
-    "com/opentune/data/AppLog.kt",
-    "com/opentune/data/TrackIds.kt",
-    "com/opentune/data/UnmeteredNetwork.kt",
-    "com/opentune/data/settings/AppSettings.kt",
+    "com/beatbox/data/innertube/Innertube.kt",
+    "com/beatbox/data/innertube/InnertubeParser.kt",
+    "com/beatbox/data/innertube/PlayerClient.kt",
+    "com/beatbox/data/innertube/SupportedLocales.kt",
+    "com/beatbox/data/podcasts/PodcastParser.kt",
+    "com/beatbox/data/podcasts/PodcastModels.kt",
+    "com/beatbox/data/Http.kt",
+    "com/beatbox/data/DebugLog.kt",
+    "com/beatbox/data/AppLog.kt",
+    "com/beatbox/data/TrackIds.kt",
+    "com/beatbox/data/UnmeteredNetwork.kt",
+    "com/beatbox/data/settings/AppSettings.kt",
     // Output kinds, for the setting that keeps FLAC off a phone's speaker (never true on a desktop).
-    "com/opentune/playback/AudioOutputs.kt",
-    "com/opentune/data/history/ListeningHistoryTarget.kt",
+    "com/beatbox/playback/AudioOutputs.kt",
+    "com/beatbox/data/history/ListeningHistoryTarget.kt",
     // The phone's listening stats, daily mixes and speed dial, fed from the desktop's own plays.
-    "com/opentune/data/history/History.kt",
-    "com/opentune/data/history/Wrapped.kt",
-    "com/opentune/data/history/DailyMixes.kt",
-    "com/opentune/data/history/SpeedDial.kt",
-    "com/opentune/data/history/ListenedCollections.kt",
-    "com/opentune/data/library/Hidden.kt",
+    "com/beatbox/data/history/History.kt",
+    "com/beatbox/data/history/Wrapped.kt",
+    "com/beatbox/data/history/DailyMixes.kt",
+    "com/beatbox/data/history/SpeedDial.kt",
+    "com/beatbox/data/history/ListenedCollections.kt",
+    "com/beatbox/data/library/Hidden.kt",
     // The one reading of a song's and an act's name, which a play's key is built from.
-    "com/opentune/data/library/SongNames.kt",
-    "com/opentune/data/SavedFile.kt",
+    "com/beatbox/data/library/SongNames.kt",
+    "com/beatbox/data/SavedFile.kt",
     // Artist pages: Apple Music's header photo and the artist's signature.
-    "com/opentune/data/covers/AppleArtistArt.kt",
-    "com/opentune/data/covers/ArtistSignatures.kt",
+    "com/beatbox/data/covers/AppleArtistArt.kt",
+    "com/beatbox/data/covers/ArtistSignatures.kt",
     // Lyrics from every source the phone asks, without the romanizer (Android's ICU).
-    "com/opentune/data/lyrics/LyricsRepository.kt",
+    "com/beatbox/data/lyrics/LyricsRepository.kt",
     // Lyrics kept between launches, and the one-time tips (the dock's Search orb points one out).
-    "com/opentune/data/lyrics/LyricsDisk.kt",
-    "com/opentune/data/tips/Tips.kt",
-    "com/opentune/data/lyrics/PodcastTranscripts.kt",
-    "com/opentune/data/lyrics/LyricsTranslator.kt",
-    "com/opentune/data/lyrics/LyricsQuality.kt",
-    "com/opentune/data/lyrics/BetterLyrics.kt",
-    "com/opentune/data/lyrics/KuGou.kt",
-    "com/opentune/data/lyrics/LyricsPlus.kt",
-    "com/opentune/data/lyrics/LrcRed.kt",
-    "com/opentune/data/lyrics/Paxsenix.kt",
-    "com/opentune/data/metadata/Deezer.kt",
-    "com/opentune/data/metadata/AppleWebToken.kt",
-    "com/opentune/data/lyrics/NetEase.kt",
-    "com/opentune/data/lyrics/SimpMusic.kt",
-    "com/opentune/data/lyrics/YouTubeCaptions.kt",
-    "com/opentune/data/subsonic/Subsonic.kt",
+    "com/beatbox/data/lyrics/LyricsDisk.kt",
+    "com/beatbox/data/tips/Tips.kt",
+    "com/beatbox/data/lyrics/PodcastTranscripts.kt",
+    "com/beatbox/data/lyrics/LyricsTranslator.kt",
+    "com/beatbox/data/lyrics/LyricsQuality.kt",
+    "com/beatbox/data/lyrics/BetterLyrics.kt",
+    "com/beatbox/data/lyrics/KuGou.kt",
+    "com/beatbox/data/lyrics/LyricsPlus.kt",
+    "com/beatbox/data/lyrics/LrcRed.kt",
+    "com/beatbox/data/lyrics/Paxsenix.kt",
+    "com/beatbox/data/metadata/Deezer.kt",
+    "com/beatbox/data/metadata/AppleWebToken.kt",
+    "com/beatbox/data/lyrics/NetEase.kt",
+    "com/beatbox/data/lyrics/SimpMusic.kt",
+    "com/beatbox/data/lyrics/YouTubeCaptions.kt",
+    "com/beatbox/data/subsonic/Subsonic.kt",
     // The add-on wire protocol, as the phone reads it.
-    "com/opentune/data/addons/AddonModels.kt",
+    "com/beatbox/data/addons/AddonModels.kt",
     // The owner's signed app configuration from the VPS, which carries the published add-ons.
-    "com/opentune/data/config/RemoteConfig.kt",
+    "com/beatbox/data/config/RemoteConfig.kt",
     // Banners and featured playlists from the dashboard that the listener closed.
-    "com/opentune/data/config/HomeDismissals.kt",
+    "com/beatbox/data/config/HomeDismissals.kt",
     // The YouTube Music account, signed in from the phone over the home Wi-Fi as the TV is.
-    "com/opentune/data/account/AccountStore.kt",
-    "com/opentune/data/SecretSealer.kt",
-    "com/opentune/data/account/SessionPairing.kt",
+    "com/beatbox/data/account/AccountStore.kt",
+    "com/beatbox/data/SecretSealer.kt",
+    "com/beatbox/data/account/SessionPairing.kt",
     // Which of this computer's addresses the code shows, and reaching a phone on the home network.
-    "com/opentune/data/account/Lan.kt",
+    "com/beatbox/data/account/Lan.kt",
     // Listen together: the room protocol as the phone and the web player speak it.
-    "com/opentune/data/together/Nostr.kt",
-    "com/opentune/data/together/Messages.kt",
-    "com/opentune/data/together/RoomSession.kt",
-    "com/opentune/data/together/VoiceFrames.kt",
+    "com/beatbox/data/together/Nostr.kt",
+    "com/beatbox/data/together/Messages.kt",
+    "com/beatbox/data/together/RoomSession.kt",
+    "com/beatbox/data/together/VoiceFrames.kt",
     // Connect: encrypted device-to-device control and playback handoff over Nostr relays.
-    "com/opentune/data/connect/ConnectGroup.kt",
-    "com/opentune/data/connect/ConnectMessages.kt",
-    "com/opentune/data/connect/ConnectSession.kt",
-    "com/opentune/data/radio/Radio.kt",
+    "com/beatbox/data/connect/ConnectGroup.kt",
+    "com/beatbox/data/connect/ConnectMessages.kt",
+    "com/beatbox/data/connect/ConnectSession.kt",
+    "com/beatbox/data/radio/Radio.kt",
     // A song's comments from YouTube, read as the phone reads them.
-    "com/opentune/data/comments/SongComments.kt",
+    "com/beatbox/data/comments/SongComments.kt",
     // NewPipe's patched helper, see that file.
     "org/schabi/newpipe/extractor/utils/Utils.java",
 )
@@ -109,17 +109,17 @@ val sharedFromCore = listOf(
  */
 val appSources = rootProject.file("app/src/main/java")
 val sharedFromApp = listOf(
-    "com/opentune/ui/BottomChrome.kt",
-    "com/opentune/ui/SideChrome.kt",
-    "com/opentune/ui/PageMotion.kt",
-    "com/opentune/ui/WindowLayout.kt",
-    "com/opentune/ui/player/PlayerButtons.kt",
-    "com/opentune/ui/player/PlayerIcons.kt",
-    "com/opentune/ui/components/FocusRing.kt",
-    "com/opentune/ui/components/Motion.kt",
-    "com/opentune/ui/components/Tips.kt",
+    "com/beatbox/ui/BottomChrome.kt",
+    "com/beatbox/ui/SideChrome.kt",
+    "com/beatbox/ui/PageMotion.kt",
+    "com/beatbox/ui/WindowLayout.kt",
+    "com/beatbox/ui/player/PlayerButtons.kt",
+    "com/beatbox/ui/player/PlayerIcons.kt",
+    "com/beatbox/ui/components/FocusRing.kt",
+    "com/beatbox/ui/components/Motion.kt",
+    "com/beatbox/ui/components/Tips.kt",
     // Text and Icon as the shared files call them, translated through Tr (a desktop stand-in in src/shim).
-    "com/opentune/ui/theme/AppText.kt",
+    "com/beatbox/ui/theme/AppText.kt",
 )
 
 /** core's BuildConfig, for the shared files that read it, with this build's version. */
@@ -142,11 +142,11 @@ val generateBuildConfig = tasks.register("generateBuildConfig") {
         listOf(lastFmKey.get(), lastFmSecret.get()).forEach {
             require(it.isEmpty() || it.matches(Regex("[a-fA-F0-9]{32}"))) { "Last.fm credentials must be 32 hex characters" }
         }
-        val file = out.get().file("com/opentune/core/BuildConfig.kt").asFile
+        val file = out.get().file("com/beatbox/core/BuildConfig.kt").asFile
         file.parentFile.mkdirs()
         file.writeText(
             """
-            |package com.opentune.core
+            |package com.beatbox.core
             |
             |object BuildConfig {
             |    const val DEBUG = false
@@ -222,7 +222,7 @@ sourceSets {
             srcDir(appSources)
             srcDir(generateBuildConfig)
             srcDir("src/shim/kotlin")
-            include("com/opentune/desktop/**", "com/opentune/core/**", "shim/**")
+            include("com/beatbox/desktop/**", "com/beatbox/core/**", "shim/**")
             include(sharedFromCore.filter { it.endsWith(".kt") || it.endsWith("**") })
             include(sharedFromApp)
         }
@@ -374,7 +374,7 @@ tasks.test {
 
 compose.desktop {
     application {
-        mainClass = "com.opentune.desktop.MainKt"
+        mainClass = "com.beatbox.desktop.MainKt"
         // A native crash's report beside the app (the portable folder), as hs_err_pid….log, rather
         // than wherever it happened to be started from; Java falls back to the temp folder if that can't be written.
         jvmArgs += listOf("-XX:ErrorFile=\$APPDIR/../hs_err_pid%p.log")
@@ -385,25 +385,25 @@ compose.desktop {
             // The name people see: Start menu, Applications, the Linux menu. Called NepTune Classic so it
             // doesn't clash with the Electron app (web/desktop), which is plain NepTune. The ids below stay
             // OpenTune's, so installs over an OpenTune one upgrade it and keep its settings.
-            packageName = "NepTune Classic"
+            packageName = "BeatBox Classic"
             // Installers need MAJOR.MINOR.BUILD with MAJOR above 0; the app's own version shows inside.
             packageVersion = "1.0.$appVersionCode"
             description = "A music player for YouTube Music"
-            vendor = "NepTune"
+            vendor = "BeatBox"
             // What jlink's scan suggests, plus scripting for Rhino, java.sql for the library, EC ciphers for HTTPS,
             // and jdk.security.auth, which D-Bus's sign-in (MPRIS on Linux) reads the user's id with.
             modules("java.instrument", "java.management", "java.net.http", "java.scripting", "java.sql", "jdk.crypto.ec", "jdk.dynalink", "jdk.httpserver", "jdk.jfr", "jdk.security.auth", "jdk.unsupported")
             macOS {
                 iconFile.set(project.file("packaging/icons/AppIcon.icns"))
-                bundleID = "com.opentune.desktop"
-                // opentune:// links open in the app; macOS hands them over as Apple Events (DeepLinks).
+                bundleID = "com.beatbox.desktop"
+                // beatbox:// links open in the app; macOS hands them over as Apple Events (DeepLinks).
                 infoPlist {
                     extraKeysRawXml = """
                         <key>CFBundleURLTypes</key>
                         <array>
                             <dict>
                                 <key>CFBundleURLName</key>
-                                <string>com.opentune.desktop</string>
+                                <string>com.beatbox.desktop</string>
                                 <key>CFBundleURLSchemes</key>
                                 <array><string>opentune</string></array>
                             </dict>
@@ -413,14 +413,14 @@ compose.desktop {
             }
             windows {
                 iconFile.set(project.file("packaging/icons/AppIcon.ico"))
-                menuGroup = "NepTune"
+                menuGroup = "BeatBox"
                 upgradeUuid = "6c1f6c2e-5a3b-4d34-9a51-0e9c1d8f2a71"
             }
             linux {
                 iconFile.set(project.file("packaging/icons/AppIcon.png"))
                 // The deb and rpm keep the old package name, so they upgrade an OpenTune install in place.
-                packageName = "opentune"
-                debMaintainer = "78946189+justshivv@users.noreply.github.com"
+                packageName = "beatbox"
+                debMaintainer = "ayushnegi20567@gmail.com"
                 rpmLicenseType = "GPL-3.0"
             }
         }

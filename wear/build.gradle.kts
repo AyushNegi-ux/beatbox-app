@@ -21,7 +21,7 @@ android {
         disable += "Instantiatable"
     }
     // The code's package; the app's id below is the phone's.
-    namespace = "com.opentune.wear"
+    namespace = "com.beatbox.wear"
     compileSdk = 37
 
     defaultConfig {

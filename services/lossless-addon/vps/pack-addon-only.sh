@@ -10,7 +10,7 @@ trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$OUT" "$STAGE/opentune-addon"
 cp "$SRC"/server.mjs "$SRC"/worker.mjs "$SRC"/cache.mjs "$SRC"/pool.mjs "$SRC"/auth.mjs "$SRC"/security.mjs "$SRC"/attestation.mjs "$STAGE/opentune-addon/"
 cp "$HERE"/install.sh "$STAGE/opentune-addon/"
-cp "$HERE"/opentune-addon-only.env "$STAGE/opentune-addon/opentune-addon.env"
+cp "$HERE"/beatbox-addon-only.env "$STAGE/opentune-addon/beatbox-addon.env"
 cp "$HERE"/README-addon-only.md "$STAGE/opentune-addon/README.md"
 # Tells the installer this is the add-on alone.
 printf 'add-on only: no owner dashboard, no usage dashboard\n' > "$STAGE/opentune-addon/ADDON_ONLY"

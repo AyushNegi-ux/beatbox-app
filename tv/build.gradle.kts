@@ -20,7 +20,7 @@ android {
         // Android Gradle plugin is moved up; the compiler checks the same thing.
         disable += "Instantiatable"
     }
-    namespace = "com.opentune.tv"
+    namespace = "com.beatbox.tv"
     compileSdk = 37
 
     defaultConfig {

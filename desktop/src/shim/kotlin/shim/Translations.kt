@@ -1,4 +1,4 @@
-package com.opentune.i18n
+package com.beatbox.i18n
 
 import android.content.Context
 import androidx.compose.runtime.getValue
