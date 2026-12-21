@@ -82,7 +82,7 @@ jobs:
         id: ipa
         working-directory: ios
         run: |
-          file="NepTune-iOS-v${{ steps.version.outputs.name }}-unsigned.ipa"
+          file="BeatBox-iOS-v${{ steps.version.outputs.name }}-unsigned.ipa"
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/BeatBox.app Payload/
           zip -qry "$file" Payload
@@ -91,7 +91,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: NepTune-iOS-unsigned
+          name: BeatBox-iOS-unsigned
           path: ${{ steps.ipa.outputs.file }}
 
       - name: Publish for sideloading
@@ -100,17 +100,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
-          cp "${{ steps.ipa.outputs.file }}" NepTune-iOS.ipa
-          title="NepTune for iPhone v${{ steps.version.outputs.name }}"
-          notes="Unsigned build for SideStore, AltStore or Sideloadly, built from $(git rev-parse --short HEAD). In SideStore or AltStore, add the source https://ayushnegi-ux.github.io/beatbox-app/ios/source.json to install NepTune and get its updates on the phone."
+          cp "${{ steps.ipa.outputs.file }}" BeatBox-iOS.ipa
+          title="BeatBox for iPhone v${{ steps.version.outputs.name }}"
+          notes="Unsigned build for SideStore, AltStore or Sideloadly, built from $(git rev-parse --short HEAD). In SideStore or AltStore, add the source https://ayushnegi-ux.github.io/beatbox-app/ios/source.json to install BeatBox and get its updates on the phone."
           if gh release view ios > /dev/null 2>&1; then
             gh release edit ios --title "$title" --notes "$notes" --prerelease
           else
             gh release create ios --target "$GITHUB_SHA" --prerelease --title "$title" --notes "$notes"
           fi
-          gh release upload ios NepTune-iOS.ipa --clobber
-          # Called BeatBox-iOS.ipa before 1.2.0; the source now points at the new name only.
-          gh release delete-asset ios BeatBox-iOS.ipa --yes 2> /dev/null || true
+          gh release upload ios BeatBox-iOS.ipa --clobber
+          # Remove the old filename if an earlier pre-release uploaded it.
+          gh release delete-asset ios NepTune-iOS.ipa --yes 2> /dev/null || true
           if [ -n "$TAG" ]; then
             gh release upload "$TAG" "${{ steps.ipa.outputs.file }}" --clobber
           fi
@@ -161,5 +161,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: NepTune-iOS-screens
+          name: BeatBox-iOS-screens
           path: ios/screens

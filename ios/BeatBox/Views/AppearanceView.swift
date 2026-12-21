@@ -31,7 +31,7 @@ struct AppearanceView: View {
                     Text("Medium").tag("medium")
                     Text("Bold").tag("bold")
                 }
-                Text("NepTune").font(.system(size: 28, weight: chosenWeight, design: chosenDesign))
+                Text("BeatBox").font(.system(size: 28, weight: chosenWeight, design: chosenDesign))
             }
             Section("Player") {
                 Picker("Background", selection: $background) {

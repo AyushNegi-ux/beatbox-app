@@ -97,7 +97,7 @@ public final class LibraryStore: @unchecked Sendable {
     }
 
     private let file: URL
-    private let queue = DispatchQueue(label: "opentune.library")
+    private let queue = DispatchQueue(label: "beatbox.library")
     private var doc: Document
 
     /** How many plays history keeps. */

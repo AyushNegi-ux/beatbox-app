@@ -159,7 +159,7 @@ public final class SongTraitStore: @unchecked Sendable {
     /** Bumped on each use, for dropping the least recently used. */
     private var tick: UInt64 = 0
     private let file: URL?
-    private let writer = DispatchQueue(label: "opentune.songtraits")
+    private let writer = DispatchQueue(label: "beatbox.songtraits")
     private var dirty = false
     /** Bumped on every change, so what's built from the store knows when to build again. */
     public private(set) var version = 0
