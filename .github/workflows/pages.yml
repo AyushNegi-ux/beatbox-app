@@ -6,7 +6,7 @@ on:
   release:
     types: [published, edited, released]
   workflow_run:
-    workflows: ["Build BeatBox APK", "iOS"]
+    workflows: ["Build BeatBox APK"]
     types: [completed]
   workflow_dispatch:
 
@@ -39,70 +39,6 @@ jobs:
           if [ ! -s site/releases.json ]; then
             echo '[]' > site/releases.json
           fi
-
-      - name: Generate iOS AltStore/SideStore source.json
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 - <<'PY'
-          import json, os, re, subprocess
-          repo = "${{ github.repository }}"
-          pages_url = "https://ayushnegi-ux.github.io/beatbox-app"
-          try:
-              raw = subprocess.check_output(
-                  ["gh", "api", f"repos/{repo}/releases/tags/ios"],
-                  stderr=subprocess.DEVNULL,
-              ).decode("utf-8")
-              rel = json.loads(raw)
-          except Exception:
-              print("No ios pre-release found yet; skipping source.json")
-              raise SystemExit(0)
-          assets = rel.get("assets") or []
-          ipa = next((a for a in assets if a.get("name") == "BeatBox-iOS.ipa"), None) or \
-                next((a for a in assets if str(a.get("name", "")).endswith(".ipa")), None)
-          if not ipa:
-              print("No .ipa asset on ios pre-release; skipping source.json")
-              raise SystemExit(0)
-          title = rel.get("name") or ""
-          m = re.search(r"(\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)", title)
-          ver = m.group(1) if m else "1.2.0"
-          date = (ipa.get("updated_at") or rel.get("published_at") or "")[:10]
-          source = {
-              "name": "BeatBox",
-              "identifier": "com.beatbox.source",
-              "subtitle": "Music streaming for iPhone",
-              "description": "Official BeatBox sideloading source for SideStore and AltStore.",
-              "iconURL": f"{pages_url}/icon-512.png",
-              "website": f"{pages_url}/",
-              "tintColor": "#FF6B57",
-              "apps": [{
-                  "name": "BeatBox",
-                  "bundleIdentifier": "com.beatbox.ios",
-                  "developerName": "Ayush Negi",
-                  "subtitle": "Music streaming with synced lyrics",
-                  "localizedDescription": rel.get("body") or "BeatBox for iPhone (unsigned build for SideStore, AltStore, or Sideloadly).",
-                  "iconURL": f"{pages_url}/icon-512.png",
-                  "tintColor": "#FF6B57",
-                  "category": "entertainment",
-                  "versions": [{
-                      "version": ver,
-                      "date": date,
-                      "localizedDescription": rel.get("body") or f"BeatBox for iPhone v{ver}",
-                      "downloadURL": ipa.get("browser_download_url"),
-                      "size": ipa.get("size", 0),
-                      "minOSVersion": "16.0",
-                  }],
-                  "appPermissions": {
-                      "entitlements": [],
-                      "privacy": {},
-                  },
-              }],
-          }
-          os.makedirs("site/ios", exist_ok=True)
-          with open("site/ios/source.json", "w", encoding="utf-8") as f:
-              json.dump(source, f, indent=2)
-          print("Wrote site/ios/source.json for version", ver, "size", ipa.get("size", 0))
-          PY
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

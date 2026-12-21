@@ -157,10 +157,10 @@ jobs:
             exit 1
           fi
 
-          # Both desktop apps and the iPhone app, side by side, onto the new release.
+          # Both desktop apps, side by side, onto the new release.
           failed=0
           ids=()
-          for wf in desktop-release.yml electron-desktop.yml ios.yml; do
+          for wf in desktop-release.yml electron-desktop.yml; do
             if one="$(start "$wf" main -f tag="$tag")"; then ids+=("$wf:$one"); else failed=1; fi
           done
           for pair in "${ids[@]}"; do
@@ -170,7 +170,7 @@ jobs:
             fi
           done
 
-          # The website's download buttons and SideStore source, from what's attached now.
+          # The website's download buttons, from what's attached now.
           start pages.yml main > /dev/null || failed=1
           echo "$tag is out. Merge release-$VERSION into main so main says $VERSION too." >> "$GITHUB_STEP_SUMMARY"
           exit "$failed"

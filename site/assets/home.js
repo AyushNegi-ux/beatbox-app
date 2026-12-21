@@ -1,5 +1,5 @@
 // The home page's live parts: the hero's player, the header, the latest release and its downloads,
-// the star count and the iPhone build. Everything here enhances a page that already
+// the star count. Everything here enhances a page that already
 // reads fine without it; reveals are CSS-only (site.css).
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -191,12 +191,5 @@
       s.textContent = "★ " + repo.stargazers_count.toLocaleString("en-US");
       s.hidden = false;
     }).catch(() => {});
-
-  // ios/source.json is written at deploy time once an iPhone build exists.
-  getJson("ios/source.json", { cache: "no-cache" }).then((src) => {
-    const v = src && src.apps && src.apps[0] && src.apps[0].versions && src.apps[0].versions[0];
-    if (!v || !v.version) return;
-    $("ios-ver").textContent = "Current build " + v.version + (v.size ? " · " + mb(v.size) : "") + " · iOS " + String(v.minOSVersion || "16.0").replace(/\.0$/, "") + " or newer.";
-  }).catch(() => {});
 
 })();
