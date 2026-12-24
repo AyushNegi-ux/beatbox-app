@@ -53,6 +53,9 @@ object FirstPartyAddonAuth {
      */
     fun isAerTune(base: String): Boolean = runCatching { AddonProtocol.url(base) }.getOrNull()
         ?.let { it.scheme == "https" && it.host == AERTUNE_ORIGIN.removePrefix("https://") } == true
+    /** User-facing name shown in BeatBox for the official lossless add-on. */
+    fun displayName(base: String, manifestName: String): String =
+        if (isAerTune(base)) "AuraFLAC" else manifestName
     private val HOSTS = ORIGINS.map { it.removePrefix("https://") }.toSet()
     private const val ALIAS = "opentune.addon.attestation.v1"
     /** The Worker keeps the key and session made before there were two servers. */

@@ -169,7 +169,8 @@ internal fun FormatDetailsDialog(song: Song?, format: AudioFormatInfo?, onDismis
                     local != null -> "Local Storage"
                     else -> source?.provider?.removePrefix("YouTube · ") ?: "—"
                 }
-                DetailRow(ImageVector.vectorResource(AppIcons.Info), "Provider", provider, badge = local == null && provider in officialNames)
+                val isOfficial = local == null && provider in officialNames
+                DetailRow(ImageVector.vectorResource(AppIcons.Info), "Provider", if (isOfficial) "AuraFLAC" else provider, badge = isOfficial)
                 size?.let { DetailRow(ImageVector.vectorResource(AppIcons.Storage), "File Size", String.format(Locale.ROOT, "%.1f MB", it / 1_048_576.0)) }
                 local?.let { uri -> LocationRow(uri.toString()) }
             }

@@ -258,10 +258,10 @@ private fun TrackInfo(source: String, specs: List<String>, pcmKbps: Long?, picke
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
         // One badge per surface, at the highest identity mention: the title
-        // when AerTune is the playing source, else its line in the answers.
+        // when AuraFLAC is the playing source, else its line in the answers.
         val titleOfficial = source in officialNames
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(source, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
+            Text(if (titleOfficial) "AuraFLAC" else source, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
             if (titleOfficial) com.beatbox.ui.components.OfficialBadge(Modifier.padding(start = 8.dp))
         }
         if (specs.isNotEmpty()) {
@@ -313,7 +313,7 @@ private fun TrackInfo(source: String, specs: List<String>, pcmKbps: Long?, picke
                         Box(Modifier.padding(top = 6.dp).size(8.dp).clip(CircleShape).background(dot))
                         Column(Modifier.padding(start = 10.dp)) {
                             if (a.who != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(a.who, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
+                                Text(if (a.who in officialNames) "AuraFLAC" else a.who, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
                                 if (index == badgeAnswer) com.beatbox.ui.components.OfficialBadge(Modifier.padding(start = 8.dp))
                             }
                             Text(a.said, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)

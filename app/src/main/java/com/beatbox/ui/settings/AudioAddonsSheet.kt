@@ -233,7 +233,8 @@ internal fun AudioAddonsPage(onDismiss: () -> Unit, onAdd: () -> Unit, notice: S
                                 Spacer(Modifier.width(16.dp))
                                 Column(Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(addon.manifest.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                        val addonName = FirstPartyAddonAuth.displayName(addon.base, addon.manifest.name)
+                                        Text(addonName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                                         if (addon.admin) {
                                             Text("Admin", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = c.tertiary,
                                                 modifier = Modifier.padding(start = 8.dp).background(c.tertiary.copy(alpha = 0.16f), AppShapes.extraSmall).padding(horizontal = 6.dp, vertical = 1.dp))
@@ -257,7 +258,7 @@ internal fun AudioAddonsPage(onDismiss: () -> Unit, onAdd: () -> Unit, notice: S
                                 com.beatbox.ui.components.AppSwitch(on, { AddonStore.enable(addon.key, it) }, enabled = !addon.ownerOff)
                                 Icon(ImageVector.vectorResource(AppIcons.DragHandle), null, Modifier.size(48.dp)
                                     .semantics {
-                                        contentDescription = com.beatbox.i18n.Tr.f("Reorder {0}", addon.manifest.name)
+                                        contentDescription = com.beatbox.i18n.Tr.f("Reorder {0}", FirstPartyAddonAuth.displayName(addon.base, addon.manifest.name))
                                         customActions = listOf(
                                             CustomAccessibilityAction("Move up") { AddonStore.move(addon.key, -1); true },
                                             CustomAccessibilityAction("Move down") { AddonStore.move(addon.key, 1); true },

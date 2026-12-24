@@ -33,12 +33,12 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
- * One-tap install for the first-party AerTune source, offered by an
- * opentune://add-source?url=... link and shown over whatever page is up, in the app.
+ * One-tap install for the official AuraFLAC source, offered by a
+ * beatbox://add-source?url=... or opentune://add-source?url=... link and shown over whatever page is up, in the app.
  * Opening the link installs nothing: the manifest is fetched and shown, and the source
  * is added only after an explicit approval.
  *
- * The link may only ever offer the AerTune source itself. Any other source still goes
+ * The link may only ever offer the official lossless source itself. Any other source still goes
  * through the manual paste above, so a web page cannot one-tap an arbitrary source
  * into the app.
  */
@@ -68,7 +68,7 @@ internal fun AddSourceSheet(link: String, onClose: () -> Unit) {
             already = AddonStore.addons.value.any { !it.admin && it.manifest.id == fetched.id }
             phase = Phase.Confirm
         } catch (_: Throwable) {
-            failedText = Tr.t("This link could not be read. It may have expired: add links live for 15 minutes. Get a fresh one from the AerTune website.")
+            failedText = Tr.t("This link could not be read. It may have expired: add links live for 15 minutes. Get a fresh one from the AuraFLAC website.")
             phase = Phase.Failed
         }
     }
@@ -78,7 +78,8 @@ internal fun AddSourceSheet(link: String, onClose: () -> Unit) {
     // in hand, so the header may wear the source's own name, its tagline and
     // its logo. Every other phase keeps the generic title and icon — nothing
     // about the source is asserted before it has been checked.
-    val headerName = if (phase == Phase.Confirm || phase == Phase.Added) shown?.name else null
+    val displayName = shown?.let { FirstPartyAddonAuth.displayName(base, it.name) }
+    val headerName = if (phase == Phase.Confirm || phase == Phase.Added) displayName else null
     val identified = headerName != null
     FloatingCard(
         onDismiss = { if (!adding) onClose() },
@@ -126,19 +127,19 @@ internal fun AddSourceSheet(link: String, onClose: () -> Unit) {
                 Phase.Confirm -> if (shown != null) {
                     // Shown to the listener: the addon's own website. The gate above
                     // still checks the real service origin before anything is fetched.
-                    Text("https://aertune.vercel.app", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                    Text("https://beatbox-app-auraflac.vercel.app", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                     if (already) Text(Tr.t("This source is already installed. Adding it again refreshes it with this link."), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-                    Text(Tr.t("Only continue if you started this from the AerTune website."), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                    Text(Tr.t("Only continue if you started this from the AuraFLAC website."), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                 }
-                Phase.Added -> if (shown != null) {
+                Phase.Added -> if (shown != null && displayName != null) {
                     Text(
-                        if (already) Tr.f("{0} is already installed, and its details were refreshed.", shown.name)
-                        else Tr.f("{0} was added to your audio sources.", shown.name),
+                        if (already) Tr.f("{0} is already installed, and its details were refreshed.", displayName)
+                        else Tr.f("{0} was added to your audio sources.", displayName),
                         style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant,
                     )
                 }
                 Phase.Failed -> Text(failedText, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-                Phase.Refused -> Text(Tr.t("This link is not from the official AerTune website, so nothing was added. To add a source yourself, paste its link in Settings, under Audio sources."), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                Phase.Refused -> Text(Tr.t("This link is not from the official AuraFLAC website, so nothing was added. To add a source yourself, paste its link in Settings, under Audio sources."), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
             }
             Spacer(Modifier.height(2.dp))
         }
