@@ -22,11 +22,12 @@
     });
   }
 
-  // Mask the upstream hostname visually inside the page box while keeping the real
-  // manifest URL intact for BeatBox one-tap launch and clipboard copy.
+  // Never show a fake scheme (which fails validation if manually pasted into BeatBox).
+  // Keep the upstream URL out of the visible box, make the box unselectable, and provide
+  // a dedicated Copy button that copies the real HTTPS manifest URL to the clipboard.
   function displayLabel(url) {
     var token = tokenOf(url);
-    return token ? ('auraflac://key/' + token.slice(0, 8) + '••••••••' + token.slice(-4)) : 'Personal key ready';
+    return token ? ('Personal key #' + token.slice(0, 6).toUpperCase() + ' ready — tap Copy link') : 'Personal key ready — tap Copy link';
   }
 
   var mintedUrl = '';
@@ -111,6 +112,8 @@
     openMode = false;
     mintedUrl = '';
     document.getElementById('manifestUrl').textContent = 'Your key appears here.';
+    var cr = document.getElementById('copyRow');
+    if (cr) cr.style.display = 'none';
     setCopyMode(false);
     document.getElementById('openHint').style.display = 'none';
     var btn = document.getElementById('mintBtn');
@@ -131,6 +134,8 @@
     btn.disabled = false;
     btn.textContent = 'Copy link';
     document.getElementById('openHint').style.display = 'none';
+    var cr = document.getElementById('copyRow');
+    if (cr) cr.style.display = 'none';
     document.getElementById('mintNote').textContent = 'Your link is active and permanent. You are all set.';
   }
   function showLive(url, expiresAt, serverNow) {
@@ -140,6 +145,8 @@
     setCopyMode(false);
     var legacy = document.getElementById('legacyOpen');
     if (legacy) legacy.href = 'opentune://add-source?url=' + encodeURIComponent(url);
+    var cr = document.getElementById('copyRow');
+    if (cr) cr.style.display = '';
     var btn = document.getElementById('mintBtn');
     setMintSplit(true);
     btn.disabled = false;
@@ -229,9 +236,19 @@
     if (split && split.style.display !== 'none' && !copyMode) document.getElementById('mintBtn').click();
   });
 
-  function copyLink() {
+  var copyBtnEl = document.getElementById('copyBtn');
+  if (copyBtnEl) copyBtnEl.addEventListener('click', function () {
+    if (mintedUrl) copyLink(copyBtnEl, 'Copy link');
+  });
+  var urlBoxEl = document.getElementById('manifestUrl');
+  if (urlBoxEl) urlBoxEl.addEventListener('click', function () {
+    if (mintedUrl) copyLink(copyBtnEl && copyBtnEl.offsetParent !== null ? copyBtnEl : document.getElementById('mintBtn'), 'Copy link');
+  });
+
+  function copyLink(targetBtn, restoreLabel) {
     var text = mintedUrl;
-    var btn = document.getElementById('mintBtn');
+    var btn = targetBtn || document.getElementById('mintBtn');
+    var label = restoreLabel || 'Copy link';
     var ok = false;
     try {
       var ta = document.createElement('textarea');
@@ -245,7 +262,7 @@
     function done() {
       btn.textContent = 'Copied';
       if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
-      setTimeout(function () { btn.textContent = 'Copy link'; }, 2000);
+      setTimeout(function () { btn.textContent = label; }, 2000);
     }
     if (ok) { done(); }
     else if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -253,6 +270,6 @@
     } else { askSelect(); }
     function askSelect() {
       btn.textContent = 'Copy unavailable';
-      setTimeout(function () { btn.textContent = 'Copy link'; }, 2600);
+      setTimeout(function () { btn.textContent = label; }, 2600);
     }
   }
