@@ -1,0 +1,67 @@
+  /* ---------- responsive ---------- */
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: 1fr; padding-top: 46px; gap: 30px; position: relative; }
+    .kicker { font-size: 11px; letter-spacing: 3px; }
+    .hero h1, .hero p { max-width: 640px; }
+    /* On small screens the stage leaves the flow and
+       becomes the hero's backdrop: smaller, centred on
+       the section and riding to the right, melted hardest
+       on its left so the words stay the subject and the
+       disc is the room behind them.
+       It takes no touch - the words and the scroll own
+       every gesture here. */
+    .hero > div:first-child { position: relative; z-index: 1; }
+    .stage { position: absolute; order: 0; z-index: 0; width: 255px; margin: 0;
+      top: calc(50% - 24px); right: -72px; transform: translateY(-50%); pointer-events: none; opacity: .9;
+      -webkit-mask-image: radial-gradient(ellipse 88% 70% at 72% 50%, black 30%, transparent 62%);
+      mask-image: radial-gradient(ellipse 88% 70% at 72% 50%, black 30%, transparent 62%); }
+    /* As a backdrop the equaliser ring and the orbits
+       step back: dimmed, they read as aura around the
+       disc instead of spikes across the words. */
+    .stage .eq { opacity: .35; }
+    .stage .orbit { opacity: .45; }
+    /* And it turns to face the words: a resting yaw to
+       the left, as if it were looking at the text. The
+       tilt layer only ever moves under a fine pointer,
+       so on touch nothing overwrites this pose. */
+    .stage .tilt { transform: rotateY(-25deg); }
+  }
+  @media (max-width: 640px) {
+    .wrap { padding: 0 18px 56px; }
+    .headin { padding: 10px 16px; }
+    .steps, .facts { grid-template-columns: 1fr; }
+    .card { padding: 22px 18px; }
+    .urlbox { flex-basis: 100%; }
+    .linkrow button { flex: 1; }
+    .brand { letter-spacing: 3px; font-size: 18px; }
+    /* The hero's secondary row takes the small-screen step
+       too (the pill itself steps down in card.css): the
+       ghost link tightens, and the fine print drops to its
+       own line instead of squeezing beside the actions. */
+    .herocta { gap: 10px 14px; margin-top: 24px; }
+    .herocta a.ghost { font-size: 14px; padding: 12px 4px; }
+    .herocta .sub { flex-basis: 100%; font-size: 12.5px; }
+  }
+
+  /* ---------- large screens: let the design use the room ---------- */
+  @media (min-width: 1280px) {
+    :root { --wrapw: 1200px; }
+  }
+  @media (min-width: 1600px) {
+    :root { --wrapw: 1380px; }
+    .hero { gap: 64px; padding: 104px 0; }
+    .hero h1 { font-size: 4.6rem; max-width: 700px; }
+    .hero p { font-size: 19px; max-width: 600px; }
+    .stage { width: min(600px, 100%); }
+    .steps, .facts { gap: 20px; }
+    .step, .fact { padding: 26px; }
+    .card { padding: 34px; }
+  }
+
+  /* ---------- reduced motion: everything parks ---------- */
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .scroll { scroll-behavior: auto; }
+    *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
+    [data-reveal] { opacity: 1; transform: none; }
+  }

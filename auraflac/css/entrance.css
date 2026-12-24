@@ -1,0 +1,62 @@
+  /* ---------- entrance choreography ----------
+     Every part of the page enters in its own way, in a set
+     order, never two at the same moment: the bar settles
+     down, the small caps labels decode, the headlines rise
+     word by word from behind a mask, prose dissolves in,
+     and the actions pop. js/entrance.js runs the sequence;
+     these are only the moves. The hidden states hang on
+     html.en, which the head's boot script sets before the
+     first paint (and the cast carries its data-en in the
+     markup), so the page is never seen unentered — and
+     without scripts it simply stands there, complete. */
+
+  @keyframes en-bar { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+  @keyframes en-fade { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+  @keyframes en-pop { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: none; } }
+  @keyframes en-rise { from { transform: translateY(112%); } to { transform: none; } }
+  @keyframes en-item { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
+  @keyframes en-label { from { opacity: 0; transform: translateY(8px); clip-path: inset(-20% 100% -20% 0); } to { opacity: 1; transform: none; clip-path: inset(-20% 0% -20% 0); } }
+
+  html.en [data-en] { opacity: 0; }
+  .en-bar { animation: en-bar .6s cubic-bezier(.22,.61,.21,1) both; animation-delay: var(--en-d, 0s); }
+  .en-fade { animation: en-fade .7s cubic-bezier(.22,.61,.21,1) both; animation-delay: var(--en-d, 0s); }
+  .en-pop { animation: en-pop .55s cubic-bezier(.22,.61,.21,1) both; animation-delay: var(--en-d, 0s); }
+  .en-item { animation: en-item .3s ease both; animation-delay: var(--en-d, 0s); }
+  .en-label { animation: en-label .7s cubic-bezier(.22,.61,.21,1) both; animation-delay: var(--en-d, 0s); }
+
+  /* The headline mask: each word sits in a clipped box and
+     rises into it. The box runs a breath past the baseline
+     (the padding, won back with the margin) so descenders
+     are never shaved at rest. */
+  .wm { display: inline-block; overflow: hidden; vertical-align: top; padding-bottom: .14em; margin-bottom: -.14em; }
+  .ww { display: inline-block; }
+  /* The headline's BeatBox mark is a masked glyph, not a
+     word, so the word splitter cannot take it — instead it
+     gets a mask box of its own (the .hwm, cut like the
+     words' .wm but with room above the line as well as
+     below it, so the glyph is never shaved) and rises
+     inside it on the start time of the word it closes:
+     glyph and word climb as one piece, on the words' own
+     move. Not the words' class — their gradient-text rule
+     would empty its masked background. */
+  .hwm { display: inline-block; overflow: hidden; vertical-align: top; padding: .16em 0 .14em; margin: -.16em 0 -.14em; }
+  /* The travel is set in em, not in a percentage of the
+     glyph: the glyph stands only .55em tall, so a rise of
+     112% of itself — the words' own measure — moves it
+     barely half the depth of its mask and leaves its top
+     showing below the line. 1.35em clears the mask with
+     room to spare, at near enough the words' travel that
+     glyph and word still read as one climb. The hidden
+     state and the keyframe's first frame carry the same
+     value, so the hand-over between them never jumps. */
+  html.en .wwm { transform: translateY(1.35em); }
+  html.en .en-words .wwm { animation: en-rise .8s cubic-bezier(.22,.61,.21,1) both; animation-delay: var(--en-d, 0s); animation-name: en-rise-mark; }
+  @keyframes en-rise-mark { from { transform: translateY(1.35em); } to { transform: none; } }
+  html.en .ww { transform: translateY(112%); }
+  html.en .en-words .ww { animation: en-rise .8s cubic-bezier(.22,.61,.21,1) both; animation-delay: var(--en-d, 0s); }
+  /* The headline's gradient words: a gradient clipped to
+     text on the parent stops painting once a child moves,
+     so each rising word carries the same gradient itself,
+     and the script lifts the parent's while they are split. */
+  h1 em .ww { background: linear-gradient(100deg, var(--accent) 10%, var(--accent2) 55%, #e6e0ff 90%);
+    -webkit-background-clip: text; background-clip: text; color: transparent; }

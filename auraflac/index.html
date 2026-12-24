@@ -1,168 +1,173 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#07070a">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#070708">
 <title>AuraFLAC — Lossless audio for BeatBox</title>
-<meta name="description" content="AuraFLAC is a free lossless FLAC audio source for BeatBox. Generate your personal add link and activate it in one tap.">
-<link rel="icon" type="image/png" href="assets/beatbox-logo.png">
+<meta name="description" content="AuraFLAC is a free lossless FLAC source for BeatBox. Get your personal add link and activate it in the app.">
+<link rel="icon" type="image/png" href="img/beatbox-logo.png">
 <meta property="og:title" content="AuraFLAC — Lossless audio for BeatBox">
-<meta property="og:description" content="Verified FLAC audio for BeatBox. Free, no account, instant setup.">
+<meta property="og:description" content="AuraFLAC is a free source for BeatBox that delivers verified lossless FLAC audio. Get your personal add link and activate it in the app.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="assets/auraflac.webp">
-<link rel="stylesheet" href="styles.css">
+<meta property="og:image" content="img/auraflac.webp">
+<script>
+(function () {
+  var root = document.documentElement;
+  var reduce = false, seen = false;
+  try {
+    reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    seen = !!window.sessionStorage.getItem('auraflac-splash');
+  } catch (e) {}
+  var skip = reduce || seen || typeof Path2D === 'undefined';
+  root.classList.add(skip ? 'splash-skip' : 'splash-play');
+  if (!skip) root.classList.add('opening');
+  if (!reduce) root.classList.add('en');
+  var opening = {
+    state: skip ? 'skipped' : 'splash',
+    skip: skip,
+    reduce: reduce,
+    diveAt: null,
+    listeners: [],
+    dive: function (skipped) {
+      if (opening.diveAt !== null) return;
+      opening.state = 'diving';
+      opening.diveAt = performance.now();
+      opening.skipped = !!skipped;
+      opening.listeners.splice(0).forEach(function (fn) { fn(opening); });
+    },
+    onDive: function (fn) {
+      if (opening.diveAt !== null) fn(opening);
+      else opening.listeners.push(fn);
+    }
+  };
+  window.__auraflacOpening = opening;
+  setTimeout(function () { opening.dive(skip); }, 4000);
+  window.__auraflacBoot = setTimeout(function () {
+    if (!window.__auraflacEntrance) root.classList.remove('en');
+  }, 3000);
+})();
+</script>
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/splash.css">
+<noscript><style>#splash{display:none}</style></noscript>
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/cursor.css">
+<link rel="stylesheet" href="css/layout.css">
+<link rel="stylesheet" href="css/hero.css">
+<link rel="stylesheet" href="css/stage.css">
+<link rel="stylesheet" href="css/ticker.css">
+<link rel="stylesheet" href="css/card.css">
+<link rel="stylesheet" href="css/focus.css">
+<link rel="stylesheet" href="css/sections.css">
+<link rel="stylesheet" href="css/responsive.css">
+<link rel="stylesheet" href="css/entrance.css">
 </head>
 <body>
-<div class="ambient" aria-hidden="true"></div>
-
-<header class="topbar">
-  <div class="topbar-inner">
-    <a class="brand" href="./" aria-label="AuraFLAC home">
-      <img src="assets/beatbox-logo.png" alt="" width="28" height="28">
-      <span>AURA<span class="accent">FLAC</span></span>
-    </a>
-    <div class="status" role="status" aria-live="polite">
-      <span class="dot" id="dot"></span>
-      <span id="statusText">Checking status</span>
-    </div>
+<div id="splash" aria-hidden="true"><div class="smark"><div class="sglint"></div></div></div>
+<div class="cursor-ring" id="cRing" aria-hidden="true"></div>
+<div class="cursor-dot" id="cDot" aria-hidden="true"></div>
+<div class="room" aria-hidden="true"></div>
+<header data-en="bar">
+  <span class="glasslens" aria-hidden="true"></span>
+  <div class="headin">
+    <a class="brand" href="./" aria-label="AuraFLAC home">AURA<span>FLAC</span></a>
+    <div class="status"><span class="dot" id="dot"></span><span id="statusText">Checking status</span></div>
   </div>
 </header>
+<div class="scroll">
+<div class="wrap">
 
-<main class="wrap">
   <section class="hero">
-    <div class="hero-copy">
-      <div class="kicker">A source for BeatBox</div>
-      <h1>Lossless audio, <em>straight into BeatBox</em></h1>
-      <p class="lede">Verified FLAC for BeatBox — every file checked against its own header. Never guessed, never compressed, free with no account.</p>
-      <div class="hero-actions">
-        <a href="#add" class="btn btn-primary">Add to BeatBox</a>
-        <a href="#how" class="btn btn-ghost">How it works</a>
+    <div>
+      <div class="kicker" data-en="label">A source for BeatBox</div>
+      <h1 data-en="words">Lossless audio, <em>straight into BeatBox<span class="hmark" aria-hidden="true"></span></em></h1>
+      <p data-en="fade">Verified FLAC for BeatBox — every file checked against its own header. Never guessed, never compressed.</p>
+      <div class="herocta">
+        <span class="split" data-en="pop"><a href="#add" class="split-main">Add to BeatBox</a><button type="button" class="split-arrow" aria-label="More ways to add AuraFLAC" aria-haspopup="true" aria-expanded="false"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span>
+        <a class="ghost" href="#how" data-en="pop">How it works</a>
+        <span class="sub" data-en="fade">Free · No account · Android</span>
       </div>
-      <p class="meta">Free · No account · Android</p>
     </div>
-    <div class="stage" aria-hidden="true">
-      <div class="orbit o1"><i></i></div>
-      <div class="orbit o2"><i></i></div>
-      <div class="orbit o3"><i></i></div>
-      <div class="disc-glow"></div>
-      <div class="disc">
-        <img src="assets/auraflac.webp" alt="" class="disc-art">
-        <div class="disc-label">
-          <b>FLAC</b>
-          <small>LOSSLESS</small>
-        </div>
+    <div class="stage" id="stage" data-en="stage" aria-hidden="true">
+      <div class="tilt" id="tilt">
+        <div class="orbit o1"><i></i></div>
+        <div class="orbit o2"><i></i></div>
+        <div class="orbit o3"><i></i></div>
+        <div class="eq" id="eqRing"></div>
+        <div class="discback"></div><div class="discmid"></div><div class="disc"><b>FLAC</b><small>LOSSLESS</small></div>
       </div>
     </div>
   </section>
 
   <div class="ticker" aria-hidden="true">
-    <div class="ticker-track">
-      <span>Verified FLAC <b>•</b> True lossless <b>•</b> Read from the file header <b>•</b> Always on <b>•</b> Personal key <b>•</b> No accounts <b>•</b> Free for BeatBox <b>•</b>&nbsp;</span>
-      <span>Verified FLAC <b>•</b> True lossless <b>•</b> Read from the file header <b>•</b> Always on <b>•</b> Personal key <b>•</b> No accounts <b>•</b> Free for BeatBox <b>•</b>&nbsp;</span>
+    <div class="track" id="tickerTrack">
+      <span>Verified FLAC <b>•</b> True lossless <b>•</b> Read from the file itself <b>•</b> Always on <b>•</b> Personal key <b>•</b> No accounts <b>•</b> Free for BeatBox <b>•</b>&nbsp;</span>
     </div>
   </div>
 
-  <section class="card add-card" id="add">
-    <div class="card-head">
-      <h2>Add AuraFLAC to BeatBox</h2>
-      <p class="card-sub">Generate your personal source link and open it straight inside the BeatBox app.</p>
+  <section class="card" id="add" data-reveal>
+    <h2>Add AuraFLAC to BeatBox</h2>
+    <div class="linkrow">
+      <div class="urlbox" id="manifestUrl">Your key appears here.</div>
+      <span class="split" id="mintSplit"><button id="mintBtn" type="button">Add to BeatBox</button><button type="button" class="split-arrow" aria-label="More ways to add AuraFLAC" aria-haspopup="true" aria-expanded="false"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span>
     </div>
-
-    <div class="link-row">
-      <div class="urlbox" id="manifestUrl" tabindex="0">Your link appears here.</div>
-      <div class="btn-group">
-        <button id="mintBtn" type="button" class="btn btn-primary">Add to BeatBox</button>
-        <button id="copyBtn" type="button" class="btn btn-ghost" hidden>Copy</button>
-      </div>
-    </div>
-
     <p class="note" id="mintNote">Yours alone. Add it within 15 minutes — then it's permanent.</p>
-    <p class="note hint" id="openHint" hidden>
-      BeatBox didn't open automatically? Make sure the latest BeatBox APK is installed, or copy the link above and paste it inside BeatBox under <b>Settings → Audio → Audio add-ons</b>.
-      <a class="inline-link" id="legacyOpen" href="#">Try legacy link</a>
-    </p>
-
-    <div class="stats">
+    <p class="note" id="openHint" style="display:none">BeatBox didn't open? Make sure the newest BeatBox APK is installed, or tap <b>Copy key link</b> and paste it in BeatBox under <b>Settings → Audio → Audio add-ons</b>. <a href="#" id="legacyOpen" style="color:#b8adff;margin-left:6px">Try older link</a></p>
+    <div class="cardstats">
       <div><b>Up to 24-bit</b><span>Depth</span></div>
       <div><b>Up to 96 kHz</b><span>Sample rate</span></div>
       <div><b>FLAC</b><span>Format</span></div>
     </div>
   </section>
 
-  <section class="section" id="how">
-    <div class="sec-head">
-      <div class="kicker">Getting started</div>
-      <h2>How it works</h2>
-      <p>One tap is all it takes — your link opens in BeatBox and AuraFLAC turns on.</p>
+  <section class="steps" id="how">
+    <div class="sechead" data-reveal><div class="kicker">Getting started</div><h2>How it works</h2><p>One tap is all it takes — your link opens in the BeatBox app and AuraFLAC is on.</p></div>
+    <a class="step" href="#add" data-reveal aria-label="Back to the add card"><div class="n">1</div><p>Tap <b>Add to BeatBox</b> above — the app opens with your link ready.</p></a>
+    <div class="step" data-reveal><div class="n">2</div><p>Tap <b>Add source</b> in the app to confirm it.</p></div>
+    <div class="step" data-reveal><div class="n">3</div><p>Done — <b>AuraFLAC</b> is active, and verified lossless is on.</p></div>
+  </section>
+
+  <section class="facts" id="features">
+    <div class="sechead" data-reveal><div class="kicker">Features</div><h2>Why AuraFLAC</h2><p>Verified files, a service that never sleeps, and a key that belongs to you alone.</p></div>
+    <div class="fact" data-reveal>
+      <div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4.5"/></svg></div>
+      <h3>Verified FLAC</h3><p>Sample rate, bit depth and duration are read from the audio file itself — never inferred from size.</p>
     </div>
-    <div class="steps-grid">
-      <a class="step" href="#add">
-        <span class="num">1</span>
-        <h3>Tap Add to BeatBox</h3>
-        <p>Generate your personal link above — BeatBox opens with the source ready.</p>
-      </a>
-      <div class="step">
-        <span class="num">2</span>
-        <h3>Confirm Add source</h3>
-        <p>Check the sheet inside BeatBox and tap <b>Add source</b> to save it.</p>
-      </div>
-      <div class="step">
-        <span class="num">3</span>
-        <h3>Enjoy lossless FLAC</h3>
-        <p><b>AuraFLAC</b> stays active automatically whenever you play at max quality.</p>
-      </div>
+    <div class="fact" data-reveal>
+      <div class="ic"><svg viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg></div>
+      <h3>Always on</h3><p>Runs around the clock on a global edge network, free for everyone.</p>
+    </div>
+    <div class="fact" data-reveal>
+      <div class="ic"><svg viewBox="0 0 24 24"><circle cx="8" cy="14" r="4.5"/><path d="M11.5 10.5L20 2"/><path d="M16 6l3 3"/><path d="M13.5 8.5l2.5 2.5"/></svg></div>
+      <h3>Personal key</h3><p>Your link is yours alone. No accounts, no sign-up — and a lost link can be revoked.</p>
     </div>
   </section>
 
-  <section class="section" id="features">
-    <div class="sec-head">
-      <div class="kicker">Features</div>
-      <h2>Why AuraFLAC</h2>
-      <p>Verified files, fast global edge delivery, and a key that belongs to you alone.</p>
-    </div>
-    <div class="facts-grid">
-      <div class="fact">
-        <div class="ic" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4.5"/></svg>
-        </div>
-        <h3>Verified FLAC</h3>
-        <p>Sample rate, bit depth and duration are read directly from the audio file header — never guessed.</p>
-      </div>
-      <div class="fact">
-        <div class="ic" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>
-        </div>
-        <h3>Always on</h3>
-        <p>Served from a global edge network around the clock, free for every BeatBox listener.</p>
-      </div>
-      <div class="fact">
-        <div class="ic" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="14" r="4.5"/><path d="M11.5 10.5L20 2"/><path d="M16 6l3 3"/><path d="M13.5 8.5l2.5 2.5"/></svg>
-        </div>
-        <h3>Personal key</h3>
-        <p>Your link is yours alone. No accounts, no sign-up, and no subscription required.</p>
-      </div>
-    </div>
-  </section>
-</main>
+</div>
 
-<footer class="footer">
-  <div class="footer-inner">
-    <div class="foot-brand">
-      <img src="assets/beatbox-logo.png" alt="BeatBox logo" width="32" height="32">
-      <div>
-        <div class="fname">AURA<span class="accent">FLAC</span></div>
-        <div class="ftag">The lossless audio add-on for BeatBox · By Ayush Negi</div>
-      </div>
-    </div>
-    <div class="foot-links">
-      <a href="https://ayushnegi-ux.github.io/beatbox-app/">BeatBox Website</a>
-      <a href="https://github.com/AyushNegi-ux/beatbox-app">GitHub</a>
-    </div>
+<footer>
+  <div class="footin">
+    <div class="footbrand"><img class="footbadge" src="img/beatbox-logo.png" alt="AuraFLAC logo" style="border-radius:10px"><span class="ftext"><span class="fname">AURA<span>FLAC</span></span><span class="ftag">The lossless addon for BeatBox · By Ayush Negi.</span></span></div>
+    <div class="footmeta"><span class="ver">v1.0</span><a class="footwave-link" href="https://ayushnegi-ux.github.io/beatbox-app/" aria-label="BeatBox — the app's website"><img class="footwave" src="img/beatbox-mark.svg" alt="" aria-hidden="true"></a></div>
   </div>
 </footer>
-
-<script src="app.js" defer></script>
+</div>
+<div class="platmenu" id="platMenu" hidden role="menu" aria-label="Choose your platform">
+  <div class="pm-head">Add AuraFLAC on</div>
+  <div class="pm-scroll">
+  <button type="button" class="pm-item" data-platform="android" role="menuitem"><span class="pm-name">Android</span><span class="pm-tag pm-on">One tap</span></button>
+  <button type="button" class="pm-item" disabled role="menuitem" aria-disabled="true"><span class="pm-name">Android TV</span><span class="pm-tag">Soon</span></button>
+  <button type="button" class="pm-item" disabled role="menuitem" aria-disabled="true"><span class="pm-name">Desktop</span><span class="pm-tag">Soon</span></button>
+  <p class="pm-note">One tap on Android. Tap Add to BeatBox above to launch the app and confirm the source.</p>
+  </div>
+</div>
+<script src="js/splash.js"></script>
+<script src="js/service.js"></script>
+<script src="js/stage.js"></script>
+<script src="js/focus.js"></script>
+<script src="js/cursor.js"></script>
+<script src="js/reveal.js"></script>
+<script src="js/entrance.js"></script>
 </body>
 </html>

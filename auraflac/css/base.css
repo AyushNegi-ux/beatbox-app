@@ -1,0 +1,73 @@
+  :root {
+    --bg: #070708; --panel: #0e0e12; --panel2: #121218; --line: #23232c;
+    --text: #f4f4f6; --muted: #a2a2ae; --accent: #8b7ff0; --accent2: #b7a8ff;
+    --ok: #3fb96f; --bad: #e05d5d;
+    /* The font system (css/fonts.css): three voices, used
+       through these vars everywhere - never a raw family
+       name in a component rule. */
+    --font-display: "Clash Display", "Inter", system-ui, sans-serif;
+    --font-text: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+    /* The one content width, shared by the page wrap and the
+       top bar's inner row — widen it here and both follow. */
+    --wrapw: 1120px;
+    /* The fluid type system: three steps, one ratio apart,
+       each gliding with the viewport between a phone floor
+       and the desktop size the design was drawn at — so the
+       hierarchy (headline, then its description, then the
+       section heads) holds at every width instead of the
+       steps collapsing into each other on a small screen. */
+    --fs-display: clamp(2.15rem, 1.55rem + 3.2vw, 4.1rem);
+    --fs-lede: clamp(.94rem, .9rem + .3vw, 1.094rem);
+    --fs-h2: clamp(1.45rem, 1.3rem + .8vw, 1.69rem);
+    /* The top bar's bottom edge, worn by the scroller as
+       its top inset. stage.js measures the real capsule
+       and rewrites this on the document root; the value
+       here is only the fallback before the script runs. */
+    --barh: 72px;
+  }
+  /* No tap flash on touch devices. Press feedback comes from
+     the :active twins that sit beside each gated :hover rule:
+     hover styles only exist inside (hover: hover) and
+     (pointer: fine), so a phone never sticks a hover state. */
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html { scroll-behavior: smooth; overflow-x: clip; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: var(--font-text);
+    line-height: 1.55;
+    /* App shell: the document itself never scrolls. The body is
+       a full-height column — the top bar, then one scroller. */
+    height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden;
+    position: relative;
+    /* No text selection anywhere — the page reads like an app,
+       not a document. The one exception is the link box below,
+       whose own rule turns selection back on (select-all). */
+    user-select: none; -webkit-user-select: none;
+  }
+  ::selection { background: rgba(139,127,240,.4); }
+
+  /* Chrome's scrollbar, dressed like the dashboard's: a slim
+     floating thumb on an invisible track, brightening on hover.
+     Desktop only — the whole block sits behind the fine-pointer
+     gate, so phones keep their own overlay scrollbar. WebKit
+     rules only — the standard scrollbar-color property would
+     make Chrome ignore these entirely. */
+  @media (hover: hover) and (pointer: fine) {
+    ::-webkit-scrollbar { width: 10px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    /* The scroller runs full height under the floating
+       top bar, but its scrollbar must not: the track
+       starts below the bar, so the thumb never slides
+       underneath the frost. The page still scrolls
+       under the blur — only the bar's own strip is
+       kept out of the track. */
+    .scroll::-webkit-scrollbar-track { margin-top: var(--barh); }
+    ::-webkit-scrollbar-thumb { background: #26262f; border: 2px solid var(--bg); border-radius: 8px; }
+    ::-webkit-scrollbar-thumb:hover { background: #5750a8; }
+    ::-webkit-scrollbar-thumb:active { background: #5750a8; }
+    ::-webkit-scrollbar-corner { background: transparent; }
+    .urlbox::-webkit-scrollbar { height: 6px; }
+    .urlbox::-webkit-scrollbar-thumb { border: none; }
+  }
+

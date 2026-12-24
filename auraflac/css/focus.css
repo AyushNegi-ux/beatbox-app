@@ -1,0 +1,14 @@
+  /* ---------- card focus mode (focus.js) ---------- */
+  /* The veil dims the room while the card is up. It lives in
+     the DOM from the start, so opening never builds nodes:
+     opacity fades it in, and visibility keeps it out of the
+     hit test while it is away. */
+  .focus-veil { position: fixed; inset: 0; z-index: 900; background: rgba(4,4,10,.52);
+    opacity: 0; visibility: hidden; transition: opacity .5s ease, visibility 0s linear .5s; }
+  .focus-veil.on { opacity: 1; visibility: visible; transition: opacity .5s ease; }
+  /* The card flies from its own seat on one transform; while
+     it is up it carries the deep shadow and sits over the veil. */
+  .card.focused { z-index: 901; will-change: transform; contain: paint;
+    box-shadow: 0 0 0 1px rgba(139,127,240,.35), 0 16px 32px rgba(0,0,0,.40); }
+  /* While the card is up, the room behind the veil rests. */
+  body.card-focus .track, body.card-focus .bar i, body.card-focus .orbit { animation-play-state: paused; }

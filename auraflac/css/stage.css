@@ -1,0 +1,118 @@
+  /* ---------- the 3D stage ---------- */
+  .stage { position: relative; width: min(460px, 100%); aspect-ratio: 1; margin: 0 auto;
+    perspective: 1150px; container-type: size; }
+  .stage::before { content: ""; position: absolute; inset: 12%;
+    background: radial-gradient(circle, rgba(139,127,240,.30), rgba(139,127,240,.06) 55%, transparent 70%);
+    filter: blur(28px); }
+  .stage::after { content: ""; position: absolute; left: 16%; right: 16%; bottom: 2%; height: 8%;
+    background: radial-gradient(ellipse at center, rgba(0,0,0,.65), transparent 70%); filter: blur(10px); }
+  .tilt { position: absolute; inset: 0; transform-style: preserve-3d; will-change: transform; }
+  /* The ball's body: darker plates stacked behind the face give
+     it real thickness, so at an angle it reads as a solid puck,
+     not a sticker. */
+  .discback, .discmid { position: absolute; left: 50%; top: 50%; aspect-ratio: 1; border-radius: 50%; }
+  .discback { width: 49%; transform: translate(-50%, -50%) translateZ(28px);
+    background: radial-gradient(circle at 34% 30%, #241f4a, #12101f 60%, #08070f);
+    box-shadow: 0 0 60px rgba(90,75,200,.25); }
+  .discmid { width: 48.2%; transform: translate(-50%, -50%) translateZ(37px);
+    background: radial-gradient(circle at 34% 30%, #171430, #0c0b16 65%, #07060d); }
+  .disc { position: absolute; left: 50%; top: 50%; width: 47%; aspect-ratio: 1; border-radius: 50%;
+    transform: translate(-50%, -50%) translateZ(46px);
+    /* Three light layers: the terminator sits opposite the
+       highlight, the sheen IS the highlight, and both ride on
+       --hlx/--hly, which the motion loop slides against the
+       tumble — the light stays in the room, the ball rolls. */
+    background:
+      radial-gradient(circle at calc(100% - var(--hlx, 34%)) calc(100% - var(--hly, 30%)), rgba(0,0,0,.5), transparent 55%),
+      radial-gradient(circle at var(--hlx, 34%) var(--hly, 30%), rgba(255,255,255,.28), transparent 42%),
+      radial-gradient(circle, #241d4d 0%, #171233 52%, #0d0a22 100%);
+    border: 1px solid rgba(183,168,255,.45);
+    box-shadow: 0 0 0 10px rgba(139,127,240,.06), 0 0 70px rgba(139,127,240,.45), inset 0 0 44px rgba(0,0,0,.55);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+  .disc b { font-family: var(--font-display); font-size: clamp(20px, 7cqw, 32px); letter-spacing: 5px; font-weight: 600; color: #efeaff; }
+  .disc small { font-family: var(--font-mono); font-size: clamp(8px, 2.4cqw, 11px); letter-spacing: 4px; color: var(--accent2); font-weight: 500; }
+  .disc::before, .disc::after { content: ""; position: absolute; border-radius: 50%; border: 1px solid rgba(183,168,255,.22); }
+  .disc::before { inset: 13%; } .disc::after { inset: 27%; }
+  /* Centred by inset + auto margins, never by a transform: the
+     rings stay centred even when animations are parked (reduced
+     motion), and no layout box ever sticks out of the stage. */
+  .orbit { position: absolute; inset: 0; margin: auto; border-radius: 50%;
+    border: 1px solid rgba(139,127,240,.35); transform-style: preserve-3d;
+    transform: rotateX(73deg); }
+  .orbit i { position: absolute; left: 50%; top: -4px; width: 7px; height: 7px; margin-left: -3.5px;
+    border-radius: 50%; background: var(--accent2); box-shadow: 0 0 12px var(--accent2); }
+  .o1 { width: 100%; height: 100%; animation: spin1 26s linear infinite; }
+  .o2 { width: 79%; height: 79%; border-color: rgba(139,127,240,.22); animation: spin2 18s linear infinite reverse; }
+  .o3 { width: 60%; height: 60%; border-color: rgba(183,168,255,.30); animation: spin1 12s linear infinite; }
+  @keyframes spin1 { from { transform: rotateX(73deg) rotateZ(0deg); } to { transform: rotateX(73deg) rotateZ(360deg); } }
+  @keyframes spin2 { from { transform: rotateX(73deg) rotateZ(360deg); } to { transform: rotateX(73deg) rotateZ(0deg); } }
+  .eq { position: absolute; inset: 0; transform: translateZ(8px); }
+  /* The pivot is the bar's top point — which sits exactly on the
+     stage's centre — so every bar rotates around the disc's own
+     centre. (Pivoting on each bar's middle put every pivot a
+     half-height below centre, and the ring drooped.) */
+  .bar { position: absolute; left: 50%; top: 50%; width: 3px; height: 0; margin-left: -1.5px;
+    transform-origin: 50% 0; }
+  .bar i { display: block; width: 3px; height: 100%; border-radius: 2px;
+    background: linear-gradient(to bottom, rgba(139,127,240,.15), var(--accent2));
+    transform-origin: 50% 0; animation: bounce 1.15s ease-in-out infinite alternate; }
+  @keyframes bounce { from { transform: scaleY(.35); } to { transform: scaleY(1); } }
+
+  /* The equaliser waits for its beat: in the entrance's
+     world the bars stand frozen at their phases — each
+     bar's negative delay parks it mid-bounce, all of them
+     different — until js/stage.js opens the gate (.eq-on)
+     at the choreography's last beat. Without the entrance
+     there is no gate and the ring simply dances. */
+  html.en .stage:not(.eq-on) .bar i { animation-play-state: paused; }
+
+  /* The visibility governor (js/stage.js): a system that
+     has scrolled out of the room stops moving. One class
+     on the root parks every CSS animation it owns; the
+     ticker's WAAPI drive is paused by the governor
+     itself, since CSS cannot reach it. */
+  .stage.offscreen .orbit, .stage.offscreen .bar i { animation-play-state: paused !important; }
+
+  /* ---------- the stage choreography ----------
+     The stage assembles itself in acts, conducted by
+     js/stage.js adding .staged when the entrance hands it
+     the moment (and .eq-on for the last act). Every move
+     fills backwards only: each layer is hidden by its
+     first frame while it waits, plays, and then returns
+     to its natural rules — so nothing here can strand a
+     layer in a filled end-state, and the small-screen
+     orbit dimming still owns the orbits afterwards.
+     Before .staged, the entrance's blanket state hides
+     the whole stage, so no pre-states are needed here.
+     The acts: the three orbit lines fade in one by one,
+     their dots pop onto the lines, the disc's circles
+     stack in, the two face words are written letter by
+     letter, and the equaliser ring fades in frozen —
+     then the gate opens and it dances. */
+  @media (prefers-reduced-motion: no-preference) {
+    @keyframes st-fade { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes st-dot { from { opacity: 0; transform: scale(.3); } to { opacity: 1; transform: scale(1); } }
+    @keyframes st-letter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+    /* The fade rides as a second animation beside each
+       orbit's own spin — declared per orbit, in full: a
+       shared rule would replace the spins in the cascade
+       and the rings would stop turning once faded in. */
+    .stage.staged .o1 { animation: spin1 26s linear infinite, st-fade .8s cubic-bezier(.22,.61,.21,1) 0s backwards; }
+    .stage.staged .o2 { animation: spin2 18s linear infinite reverse, st-fade .8s cubic-bezier(.22,.61,.21,1) .18s backwards; }
+    .stage.staged .o3 { animation: spin1 12s linear infinite, st-fade .8s cubic-bezier(.22,.61,.21,1) .36s backwards; }
+    .stage.staged .orbit i { animation: st-dot .45s cubic-bezier(.34,1.56,.64,1) backwards; }
+    .stage.staged .o1 i { animation-delay: .55s; }
+    .stage.staged .o2 i { animation-delay: .73s; }
+    .stage.staged .o3 i { animation-delay: .91s; }
+    .stage.staged::before, .stage.staged::after { animation: st-fade .9s ease backwards; animation-delay: 1.15s; }
+    .stage.staged .discback { animation: st-fade .7s ease backwards; animation-delay: 1.05s; }
+    .stage.staged .discmid { animation: st-fade .7s ease backwards; animation-delay: 1.2s; }
+    .stage.staged .disc { animation: st-fade .7s ease backwards; animation-delay: 1.35s; }
+    .dch { display: inline-block; }
+    .stage.staged .dch { animation: st-letter .4s cubic-bezier(.22,.61,.21,1) backwards;
+      animation-delay: calc(var(--st-t, 0s) + var(--i, 0) * 45ms); }
+    .stage.staged .disc b .dch { --st-t: 1.7s; }
+    .stage.staged .disc small .dch { --st-t: 2.1s; }
+    .stage.staged .eq { animation: st-fade .6s ease backwards; animation-delay: 2.3s; }
+  }
+

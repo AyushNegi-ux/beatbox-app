@@ -1,0 +1,122 @@
+  /* Ambient room: two slow violet glows. Pure paint, no
+     images, no cost after first render. (The blueprint grid
+     lives at the top of the page — see .scroll::before.) */
+  .room { position: fixed; inset: 0; z-index: -1; overflow: hidden; background:
+    radial-gradient(900px 480px at 85% -10%, rgba(139,127,240,.13), transparent 60%),
+    radial-gradient(700px 420px at -10% 30%, rgba(139,127,240,.07), transparent 60%),
+    var(--bg); }
+
+  .wrap { position: relative; max-width: var(--wrapw); margin: 0 auto; padding: 0 24px 72px; }
+
+  /* The one scroller: everything lives in here and only
+     this container ever scrolls. The top bar floats over
+     it as a capsule (see header below) and the scroller
+     runs the full height underneath the bar's blur, its
+     top inset the bar's measured bottom edge (--barh):
+     at rest nothing hides under the bar, and in motion
+     everything passes beneath it. */
+  .scroll { position: relative; flex: 1; min-height: 0; width: 100%; overflow-y: auto; overflow-x: clip;
+    overscroll-behavior: none; scroll-behavior: smooth; scrollbar-gutter: stable;
+    padding-top: var(--barh); scroll-padding-top: var(--barh); }
+
+  /* The blueprint grid lives at the top of the page only: it
+     is anchored to the start of the scroller's content, so
+     scrolling down leaves it behind — it dissolves into the
+     room long before the page ends. */
+  .scroll::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 980px;
+    pointer-events: none;
+    background:
+      linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
+    background-size: 56px 56px;
+    -webkit-mask-image: linear-gradient(to bottom, #000 25%, transparent 95%);
+            mask-image: linear-gradient(to bottom, #000 25%, transparent 95%); }
+
+  /* ---------- header: the floating glass capsule ---------- */
+  /* The bar is a capsule adrift over the page — the shape
+     the new platform bars take: inset from every edge,
+     fully rounded, its frost alive on every pointer
+     because the page always passes beneath it. Floating
+     clear of the edges is also what keeps it out of the
+     scrollbar's lane: a phone's system thumb runs at the
+     very edge, and the capsule simply never reaches it.
+     Its width is the shared content width; its bottom
+     edge is the scroller's inset (--barh, measured). */
+  header {
+    position: absolute; top: 12px; left: 0; right: 0; margin: 0 auto; z-index: 20;
+    width: min(var(--wrapw), calc(100% - 24px));
+    border-radius: 999px; overflow: hidden; isolation: isolate;
+    /* At rest the shadow is the same shape at zero
+       strength, so materialising is a fade, not a pop. */
+    box-shadow: 0 16px 40px rgba(0,0,0,0);
+  }
+  header.compact { box-shadow: 0 16px 40px rgba(0,0,0,.45); }
+  /* The glass is three layers under the content. The
+     lens (Chromium only, switched on by stage.js once
+     its displacement map exists) refracts the page at
+     the rim and keeps the centre clear — the real
+     Liquid Glass move. The frost paints the tint in
+     every browser and carries the full blur wherever
+     the lens cannot run; with the lens on, its blur
+     steps aside so it never softens the bend. The
+     topmost layer is the specular rim: a lit top edge,
+     a faint counter-rim below, a hairline around, and
+     a soft sheen falling from the top left. */
+  /* Two states, one bar. At the very top every glass
+     layer is transparent and switched off — the bar is
+     plain text on the page, no capsule, no border, no
+     shadow. Scrolling wakes the compact state (below):
+     the layers fade in as the capsule scales down, so
+     the glass materialises exactly when it is needed
+     and dissolves again at the top. */
+  .glasslens { position: absolute; inset: 0; border-radius: inherit; z-index: 0;
+    opacity: 0; transition: opacity .3s ease; }
+  header.compact .glasslens { opacity: 1; }
+  header.lg-on.compact .glasslens { backdrop-filter: url(#auraflac-lg); -webkit-backdrop-filter: url(#auraflac-lg); }
+  header::before { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: 1;
+    opacity: 0; transition: opacity .3s ease;
+    background: rgba(7,7,8,.5);
+    backdrop-filter: blur(10px) saturate(160%); -webkit-backdrop-filter: blur(10px) saturate(160%); }
+  header.compact::before { opacity: 1; }
+  header.lg-on::before { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  header::after { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: 2;
+    opacity: 0; transition: opacity .3s ease;
+    pointer-events: none;
+    background: radial-gradient(120% 70% at 25% 0%, rgba(255,255,255,.14), transparent 55%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.5), inset 0 -1px 0 rgba(255,255,255,.1),
+      inset 0 0 0 1px rgba(255,255,255,.14); }
+  header.compact::after { opacity: 1; }
+  @media (prefers-reduced-transparency: reduce) {
+    header::before { background: #0b0b0f; backdrop-filter: none; -webkit-backdrop-filter: none; }
+    header.lg-on .glasslens { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  }
+  .headin { position: relative; z-index: 3; padding: 12px 22px;
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+  /* The compact state: past the first breath of
+     scroll the capsule scales down as one piece —
+     brand, pill and glass together, the way the new
+     platform bars shrink — while its glass layers
+     (above) fade in, and both reverse only at the
+     very top. stage.js drives the class from the
+     scroller. The scale is a transform, so the layout
+     and the scroller's inset never move, and the lens
+     scales with its capsule like a physical thing. */
+  header { transition: transform .3s ease, box-shadow .3s ease; transform-origin: top center; }
+  header.compact { transform: scale(.88); }
+  @media (prefers-reduced-motion: reduce) {
+    header, .glasslens, header::before, header::after { transition: none; }
+  }
+  .brand { font-family: var(--font-display); font-size: 20px; font-weight: 600; letter-spacing: 4px; color: var(--text); text-decoration: none; }
+  .brand span, .fname span { background: linear-gradient(100deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .status { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--muted);
+    border: 1px solid var(--line); background: rgba(14,14,18,.85); padding: 7px 14px; border-radius: 999px; }
+  .dot { position: relative; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.on { background: var(--ok); animation: pulse 2.4s ease-out infinite; }
+  .dot.off { background: var(--bad); }
+  /* The pulse is a shadow spreading from the dot itself, so it
+     radiates from the dot's own centre by construction. (The old
+     bordered ring was centred too, but its hairline washed out
+     against the pill's top edge and read as if it hung below.) */
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(63,185,111,.45); } 70% { box-shadow: 0 0 0 9px rgba(63,185,111,0); } 100% { box-shadow: 0 0 0 0 rgba(63,185,111,0); } }
+

@@ -1,0 +1,66 @@
+  /* ---------- hero ---------- */
+  .hero { display: grid; grid-template-columns: 1.05fr .95fr; align-items: center; gap: 32px; padding: 72px 0 30px; }
+  /* On desktop the hero fills exactly one screen: the
+     scroller's top inset (--barh, the floating bar's own
+     measure) plus this minimum height add up to the full
+     viewport, no more and no less, and the grid's centring
+     seats the words and the disc in the middle of it. The
+     vertical padding is balanced top and bottom so the
+     centring is true to the section's own box, not pulled
+     down by a taller top pad. It stays a minimum, not a
+     fixed height: on a short window the section can still
+     grow. Phones keep the natural flow (see
+     responsive.css). */
+  @media (min-width: 901px) {
+    .hero { min-height: calc(100vh - var(--barh)); min-height: calc(100dvh - var(--barh)); padding: 72px 0; }
+  }
+  .kicker { display: flex; align-items: center; gap: 12px; font-family: var(--font-mono); font-size: 12px; letter-spacing: 3.5px;
+    text-transform: uppercase; color: var(--accent2); font-weight: 500; }
+  .kicker::before { content: ""; width: 34px; height: 1px; background: linear-gradient(90deg, transparent, var(--accent)); }
+  .hero h1 { font-family: var(--font-display); font-size: var(--fs-display); line-height: 1.06; font-weight: 600;
+    letter-spacing: -0.02em; margin-top: 20px; max-width: 600px; }
+  .hero h1 em { font-style: normal;
+    background: linear-gradient(100deg, var(--accent) 10%, var(--accent2) 55%, #e6e0ff 90%);
+    -webkit-background-clip: text; background-clip: text; color: transparent; }
+  /* The BeatBox mark stands where the headline's full
+     stop used to sit. It is the app's own waveform
+     glyph as a mask over the headline's exact gradient,
+     so the mark is painted with the same ink as the
+     word it closes — and because every measure on it
+     is in em, it scales with the headline's type at
+     every breakpoint, one typographic citizen of the
+     line rather than a pasted picture. */
+  .hero h1 .hmark { display: inline-block; height: .55em; aspect-ratio: 75.8 / 56.5;
+    margin-left: .12em; vertical-align: -.05em;
+    background: linear-gradient(100deg, var(--accent) 10%, var(--accent2) 55%, #e6e0ff 90%);
+    -webkit-mask: url(../img/beatbox-mark.svg) center / contain no-repeat;
+    mask: url(../img/beatbox-mark.svg) center / contain no-repeat; }
+  .hero p { margin-top: 20px; color: var(--muted); font-size: var(--fs-lede); max-width: 540px; }
+  .herocta { margin-top: 30px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  /* The primary action is a white pill - the quiet,
+     expensive-looking button: near-white face, black
+     ink, full radius, a soft dark shadow instead of a
+     coloured glow. Every primary action on the site
+     wears this same pill (see #mintBtn in card.css). */
+  .herocta a { font-weight: 600; font-size: 14px; text-decoration: none;
+    background: var(--text); color: #0a0a0d;
+    padding: 11px 24px; border-radius: 999px; box-shadow: 0 10px 30px rgba(0,0,0,.45);
+    transition: transform .25s ease, box-shadow .25s ease; }
+  @media (hover: hover) and (pointer: fine) {
+    .herocta a:hover { transform: translateY(-2px); box-shadow: 0 16px 38px rgba(0,0,0,.55); }
+  }
+  .herocta a:active { transform: translateY(-2px); box-shadow: 0 16px 38px rgba(0,0,0,.55); }
+  /* The fine print takes a line of its own under the
+     actions — a full row of the flex, never squeezed
+     beside the buttons. */
+  .herocta .sub { font-size: 13.5px; color: var(--muted); flex-basis: 100%; margin-top: 2px; }
+  /* The secondary action sits beside the pill as a
+     quiet text link - same row, no face, no shadow -
+     and walks the visitor down to the steps. */
+  .herocta a.ghost { background: none; box-shadow: none; color: var(--muted);
+    padding: 11px 6px; font-weight: 500; transition: color .25s ease; }
+  @media (hover: hover) and (pointer: fine) {
+    .herocta a.ghost:hover { transform: none; box-shadow: none; color: var(--text); }
+  }
+  .herocta a.ghost:active { transform: none; box-shadow: none; color: var(--text); }
+

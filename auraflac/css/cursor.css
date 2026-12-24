@@ -1,0 +1,10 @@
+  /* Custom cursor (mouse only — the script adds .fx-cursor to
+     <html> only when a fine pointer exists, so touch devices
+     and no-JS visitors keep the native cursor untouched). */
+  .cursor-dot, .cursor-ring { position: fixed; top: 0; left: 0; z-index: 9999; pointer-events: none;
+    border-radius: 50%; opacity: 0; }
+  .cursor-dot { width: 6px; height: 6px; margin: -3px 0 0 -3px; background: var(--accent2); }
+  .cursor-ring { width: 36px; height: 36px; margin: -18px 0 0 -18px;
+    border: 1.5px solid rgba(183,168,255,.65); transition: opacity .3s ease; }
+  html.fx-cursor, html.fx-cursor * { cursor: none !important; }
+
