@@ -1,4 +1,5 @@
-• Frosted Liquid Glass UI, Classic/Poster/Material/Vinyl/Cassette/Halo/Polaroid players, and synced translated lyrics.
-• Fixed music-to-video switching by resolving video streams off the player thread with clean stall recovery.
+• Fixed song-to-video switching hang and buffering stall.
+• Renamed internal packages, folders, and resources to BeatBox and updated Listen Together invite links to beatbox-app.
+• Removed iOS app, workflow, and website references (BeatBox is Android-only).
+• Frosted Liquid Glass UI, synced translated lyrics, Hi-Res playback, 15-band EQ, AutoMix, Connect, and Listen Together.
 • Mandatory in-app update enforcement and remote maintenance lock/notification support.
-• Hi-Res playback, 15-band EQ, AutoMix, Connect, and Listen Together.
