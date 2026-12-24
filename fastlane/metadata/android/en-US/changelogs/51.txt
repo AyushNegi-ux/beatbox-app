@@ -1,5 +1,6 @@
 • Fixed song-to-video switching hang and buffering stall.
 • Renamed internal packages, folders, and resources to BeatBox and updated Listen Together invite links to beatbox-app.
+• Rebranded the lossless FLAC add-on UI to AuraFLAC (beatbox-app-auraflac.vercel.app) with one-tap and copy-link support.
 • Removed iOS app, workflow, and website references (BeatBox is Android-only).
 • Frosted Liquid Glass UI, synced translated lyrics, Hi-Res playback, 15-band EQ, AutoMix, Connect, and Listen Together.
 • Mandatory in-app update enforcement and remote maintenance lock/notification support.
