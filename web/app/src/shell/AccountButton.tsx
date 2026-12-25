@@ -198,7 +198,7 @@ export function AccountButton({ compact = false }: { compact?: boolean }) {
                   connect.mutate(false);
                 }}
               >
-                Disconnect from NepTune
+                Disconnect from BeatBox
               </MenuItem>
             </>
           )}

@@ -2,7 +2,7 @@ export const OFFICIAL_ADDON = 'https://addon-opentune.rethinknow.in';
 export const AERTUNE_ADDON = 'https://aertune.aerluc.workers.dev';
 /** Sources whose protected calls are signed with an app-approved browser key. */
 const VERIFIED_ORIGINS = [OFFICIAL_ADDON, AERTUNE_ADDON];
-export const verifiedAddonName = (origin: string): string => origin === OFFICIAL_ADDON ? 'NepTune' : origin === AERTUNE_ADDON ? 'AerTune' : origin;
+export const verifiedAddonName = (origin: string): string => origin === OFFICIAL_ADDON ? 'BeatBox' : origin === AERTUNE_ADDON ? 'AuraFLAC' : origin;
 type Session = { key: CryptoKey; session: string; expires: number; offset: number };
 export type Pairing = { origin: string; id: string; poll: string; code: string; link: string; expires: number; key: CryptoKey };
 const bytes = (s: string) => new TextEncoder().encode(s);
@@ -74,7 +74,7 @@ export function needsVerification(url: string): boolean {
 export async function verificationHeaders(url: string): Promise<Record<string, string>> {
   if (!needsVerification(url)) return {};
   const value = await readSession(new URL(url).origin);
-  if (!value || value.expires <= Date.now() + value.offset) throw new Error('Open Settings › Audio sources and verify this browser with the official NepTune app');
+  if (!value || value.expires <= Date.now() + value.offset) throw new Error('Open Settings › Audio sources and verify this browser with the official BeatBox app');
   const time = String(Date.now() + value.offset), nonce = b64(crypto.getRandomValues(new Uint8Array(24))), u = new URL(url);
   const message = ['OpenTune-Addon-v1', value.session, time, nonce, 'GET', u.pathname + u.search, await hash('')].join('\n');
   const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, value.key, bytes(message));

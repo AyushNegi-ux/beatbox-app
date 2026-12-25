@@ -1,7 +1,7 @@
-import { ArrowUpRight, AudioLines, ChevronRight, Globe, Heart, Info, Lock, Mic2, MonitorSmartphone, Palette, Play, Plug, Smartphone, Tv, Users, Wrench, type LucideIcon } from 'lucide-react';
-import { socialLinks } from '@/config/protocol';
+import { ArrowUpRight, AudioLines, ChevronRight, Code, Globe, Heart, Info, Mail, Mic2, MonitorSmartphone, Palette, Play, Plug, Smartphone, Star, Tv, Users, Wrench, type LucideIcon } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { lazyRecovering } from '@/lib/staleBuild';
+import { toast } from '@/components/toastStore';
 import { MdOutlineExtension } from 'react-icons/md';
 import { SiApplemusic, SiDiscord, SiGithub, SiLastdotfm, SiSpotify, SiTelegram, SiYoutubemusic } from 'react-icons/si';
 import { PageHeader } from '@/components/PageHeader';
@@ -205,10 +205,10 @@ function ExtensionCard() {
   // A phone browser can't install the extension: the app is the one thing to do next there.
   const phone = !present && isMobileBrowser();
   return (
-    <section className="ot-set-hero" aria-label="NepTune Extension">
+    <section className="ot-set-hero" aria-label="BeatBox Extension">
       <LogoMark size={26} className="ot-set-mark" />
       <div className="ot-set-hero-text">
-        <p className="type-title-3-emphasized">{present ? 'Extension connected' : 'NepTune on the web'}</p>
+        <p className="type-title-3-emphasized">{present ? 'Extension connected' : 'BeatBox on the web'}</p>
         <p className="type-body-tall text-secondary">
           {present
             ? `Version ${extension.extension.info.version} · YouTube Music: ${youtubeText(yt)}`
@@ -349,7 +349,7 @@ export default function SettingsPage() {
                 <LinkRow
                   to="/extension"
                   icon={<Glyph Icon={MdOutlineExtension} color="#636366" />}
-                  title="NepTune Extension"
+                  title="BeatBox Extension"
                   value={present ? `v${extension.extension.info.version}` : 'Not installed'}
                 />
               )}
@@ -360,7 +360,7 @@ export default function SettingsPage() {
                 label="Share listening activity to YouTube"
                 detail={
                   present && !extension.extension.info.capabilities.includes('yt.stats')
-                    ? 'Update the NepTune extension to share: this version can’t send plays to YouTube.'
+                    ? 'Update the BeatBox extension to share: this version can’t send plays to YouTube.'
                     : 'Songs you play here go to your YouTube Music history and shape its recommendations.'
                 }
                 checked={shareHistory}
@@ -408,20 +408,48 @@ export default function SettingsPage() {
           <Section id="about" title="About">
             {isDesktop && <DesktopUpdateSection />}
             <section className={`${settingsUi.group}${isDesktop ? ' mt-5' : ''}`}>
-              <ExternalRow href={config.androidAppUrl} icon={<Glyph Icon={Smartphone} color="#2fa84f" />} title="NepTune for Android" value="Download" />
-              <ExternalRow href={links.tv} icon={<Glyph Icon={Tv} color="#3478f6" />} title="NepTune on TV" />
-              <ExternalRow href="https://justshivv.github.io/Opentune/addons/" icon={<Glyph Icon={Wrench} color="#e5483a" />} title="Build an add-on" />
-              <ExternalRow href={links.github} icon={<Glyph Icon={SiGithub} color="#24292f" />} title="Source code" value="GitHub" />
-              <ExternalRow href={links.discord} icon={<Glyph Icon={SiDiscord} color="#5865f2" />} title="Community" value="Discord" />
-              {/* The website, social accounts, donation page and privacy policy, each only when the dashboard sets it. */}
-              {links.website && <ExternalRow href={links.website} icon={<Glyph Icon={Globe} color="#2f7d6d" />} title="Website" />}
-              {socialLinks.map((key) => links[key] && (
-                <ExternalRow key={key} href={links[key]!} icon={<Glyph Icon={ArrowUpRight} color="#55575e" />} title={SOCIAL_NAMES[key]} />
-              ))}
-              {links.donate && <ExternalRow href={links.donate} icon={<Glyph Icon={Heart} color="#e0457b" />} title="Donate" />}
-              {links.privacy && <ExternalRow href={links.privacy} icon={<Glyph Icon={Lock} color="#55575e" />} title="Privacy policy" />}
+              <ExternalRow href={config.androidAppUrl} icon={<Glyph Icon={Smartphone} color="#2fa84f" />} title="BeatBox for Android" value="Download" />
+              <ExternalRow href={links.tv} icon={<Glyph Icon={Tv} color="#3478f6" />} title="BeatBox on TV" />
+              <ExternalRow href="https://ayushnegi-ux.github.io/beatbox-app/addons/" icon={<Glyph Icon={Wrench} color="#e5483a" />} title="Build an add-on" />
+              <button
+                type="button"
+                className={`${settingsUi.integration} ${settingsUi.linkRow}`}
+                onClick={() => {
+                  const id = 'ayush46@fam';
+                  void navigator.clipboard?.writeText(id).then(
+                    () => toast(`Copied UPI ID: ${id}`),
+                    () => toast(`UPI ID: ${id}`),
+                  );
+                }}
+              >
+                <Glyph Icon={Heart} color="#e0457b" />
+                <span className={settingsUi.integrationName}>Support BeatBox</span>
+                <span className={settingsUi.value}><span>UPI · ayush46@fam</span></span>
+              </button>
+              <ExternalRow href={links.github} icon={<Glyph Icon={Star} color="#f08a24" />} title="Star on GitHub" value="Helps others find BeatBox" />
+              <ExternalRow href={links.github} icon={<Glyph Icon={Code} color="#5e5ce6" />} title="Source code" value="GPL v3" />
+              <ExternalRow href={links.website || 'https://ayushnegi-ux.github.io/beatbox-app/'} icon={<Glyph Icon={Globe} color="#2f7d6d" />} title="Website" value="ayushnegi-ux.github.io/beatbox-app" />
+              <ExternalRow href={links.instagram || 'https://www.instagram.com/aaayush_uk15?cnvx=MW9uM3BlOTRud2kzdg=='} icon={<Glyph Icon={ArrowUpRight} color="#d6337a" />} title="Instagram" value="@aaayush_uk15" />
+              <ExternalRow href={links.telegram || 'https://t.me/ca4derXowner'} icon={<Glyph Icon={SiTelegram} color="#2aabee" />} title="Telegram" value="@ca4derXowner" />
+              <ExternalRow href="mailto:ayushnegi20567@gmail.com" icon={<Glyph Icon={Mail} color="#3478f6" />} title="Contact" value="ayushnegi20567@gmail.com" />
+              <ExternalRow href="https://github.com/AyushNegi-ux" icon={<Glyph Icon={SiGithub} color="#24292f" />} title="GitHub" value="@AyushNegi-ux" />
             </section>
-            <p className={settingsUi.footer}>NepTune is free and open source. Report bugs, suggest features and share the add-ons you build.</p>
+            <a
+              href="https://github.com/AyushNegi-ux"
+              target="_blank"
+              rel="noreferrer"
+              className={`${settingsUi.group} mt-3 flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-quaternary`}
+            >
+              <LogoMark size={40} className="flex-none" />
+              <span className="min-w-0 flex-1">
+                <span className="block type-title-3-emphasized text-primary">Ayush Negi</span>
+                <span className="block type-callout text-secondary text-pretty">
+                  Creator of BeatBox. Turning code and passion into seamless audio experiences.
+                </span>
+              </span>
+              <ArrowUpRight size={16} className="flex-none text-tertiary" />
+            </a>
+            <p className={settingsUi.footer}>BeatBox is free and open source, created by Ayush Negi. Report bugs, suggest features and share the add-ons you build.</p>
           </Section>
         </div>
       </div>
@@ -434,5 +462,3 @@ export default function SettingsPage() {
     </div>
   );
 }
-
-const SOCIAL_NAMES: Record<(typeof socialLinks)[number], string> = { x: 'X', instagram: 'Instagram', youtube: 'YouTube', telegram: 'Telegram', reddit: 'Reddit' };

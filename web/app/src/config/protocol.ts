@@ -24,8 +24,16 @@ export type OptionalLink = keyof typeof optionalLinks;
 export const socialLinks = ['x', 'instagram', 'youtube', 'telegram', 'reddit'] as const satisfies readonly OptionalLink[];
 export const defaults = (): AppConfig => ({ revision: 0, expiresAt: Infinity, data: {
   sections: sectionIds.map(id => ({ id, enabled: true, title: '' })), banners: [], playlists: [], sources: null,
-  links: { github: 'https://github.com/justshivv/Opentune', discord: 'https://discord.gg/aqGA9ekG2H', web: 'https://justshivv.github.io/Opentune/player/', tv: 'https://justshivv.github.io/Opentune/' },
-  network: { timeoutMs: 8000, retries: 2 }, communityPrompts: true,
+  links: {
+    github: 'https://github.com/AyushNegi-ux/beatbox-app',
+    discord: 'https://discord.gg/beatbox',
+    web: 'https://ayushnegi-ux.github.io/beatbox-app/',
+    tv: 'https://ayushnegi-ux.github.io/beatbox-app/#download',
+    website: 'https://ayushnegi-ux.github.io/beatbox-app/',
+    instagram: 'https://www.instagram.com/aaayush_uk15?cnvx=MW9uM3BlOTRud2kzdg==',
+    telegram: 'https://t.me/ca4derXowner',
+  },
+  network: { timeoutMs: 8000, retries: 2 }, communityPrompts: false,
 } });
 function check(value: unknown): asserts value { if (!value) throw new Error('Invalid configuration'); }
 function text(value: unknown, max: number, blank = false): asserts value is string { check(typeof value === 'string' && value.length <= max && (blank || value.trim().length > 0)); }
