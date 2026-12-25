@@ -40,6 +40,35 @@ jobs:
             echo '[]' > site/releases.json
           fi
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+
+      - name: Install web dependencies
+        run: pnpm install --frozen-lockfile
+        working-directory: web
+
+      - name: Run extension tests
+        run: pnpm --filter @opentune/extension typecheck && pnpm --filter @opentune/extension test
+        working-directory: web
+
+      - name: Build BeatBox web player and extension zips
+        run: pnpm build:site
+        working-directory: web
+        env:
+          OPENTUNE_WEB_BASE: /beatbox-app/player/
+
+      - name: Copy web player into site/player
+        run: |
+          rm -rf site/player
+          cp -r web/app/dist site/player
+
       - name: Configure Pages
         uses: actions/configure-pages@v5
 

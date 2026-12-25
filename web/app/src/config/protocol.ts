@@ -27,7 +27,7 @@ export const defaults = (): AppConfig => ({ revision: 0, expiresAt: Infinity, da
   links: {
     github: 'https://github.com/AyushNegi-ux/beatbox-app',
     discord: 'https://discord.gg/beatbox',
-    web: 'https://ayushnegi-ux.github.io/beatbox-app/',
+    web: 'https://ayushnegi-ux.github.io/beatbox-app/player/',
     tv: 'https://ayushnegi-ux.github.io/beatbox-app/#download',
     website: 'https://ayushnegi-ux.github.io/beatbox-app/',
     instagram: 'https://www.instagram.com/aaayush_uk15?cnvx=MW9uM3BlOTRud2kzdg==',
