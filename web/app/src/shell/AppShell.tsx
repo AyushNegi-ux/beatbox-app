@@ -1,7 +1,9 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isDesktop, onDesktopCommand } from '@/desktop/desktop';
 import { PhoneSignInDialog } from '@/desktop/PhoneSignIn';
-import { usePlayer } from '@/state/player';
+import { usePlayer, partyPlayer } from '@/state/player';
+import { MAINTENANCE_POLL_MS, refreshMaintenance, useMaintenance } from '@/config/maintenance';
+import { MaintenanceOverlay } from './MaintenanceOverlay';
 import { lazyRecovering } from '@/lib/staleBuild';
 import { Toaster } from '@/components/Toast';
 import '@/together/room';
@@ -152,6 +154,7 @@ export function AppShell() {
   useEffect(
     () =>
       onDesktopCommand((command) => {
+        if (useMaintenance.getState().state.enabled) return;
         const player = usePlayer.getState();
         if (command === 'play-pause') player.togglePlay();
         else if (command === 'next') player.next();
@@ -160,6 +163,32 @@ export function AppShell() {
     [],
   );
   const extension = useExtension();
+  const maintenance = useMaintenance((s) => s.state);
+  const playbackStatus = usePlayer((s) => s.status);
+
+  useEffect(() => {
+    void refreshMaintenance();
+    const timer = setInterval(() => {
+      void refreshMaintenance();
+    }, MAINTENANCE_POLL_MS);
+    const onFocus = () => { void refreshMaintenance(); };
+    const onVisible = () => {
+      if (!document.hidden) void refreshMaintenance();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (maintenance.enabled && playbackStatus === 'playing') {
+      partyPlayer.pause();
+    }
+  }, [maintenance.enabled, playbackStatus]);
   // Locked behind the setup popup until the extension is in and allowed.
   const { locked, gate } = useAllowGate();
   const bannerDismissed = useUi((s) => s.installBannerDismissed);
@@ -239,7 +268,7 @@ export function AppShell() {
   }
 
   return (
-    <div className="grid h-full grid-rows-[minmax(0,1fr)_auto]" inert={locked}>
+    <div className="grid h-full grid-rows-[minmax(0,1fr)_auto]" inert={locked || maintenance.enabled}>
       {/* The side panel slides in from beyond the right edge; never let it scroll the page. */}
       <div className="relative min-h-0 overflow-hidden">
         <Appearance />
@@ -281,6 +310,7 @@ export function AppShell() {
         </>
       )}
       {isDesktop && <PhoneSignInDialog />}
+      {maintenance.enabled && <MaintenanceOverlay state={maintenance} />}
     </div>
   );
 }

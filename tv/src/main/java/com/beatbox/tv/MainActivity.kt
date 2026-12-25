@@ -6,12 +6,20 @@ import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.beatbox.data.MaintenanceCheck
 import com.beatbox.data.connect.Connect
 import com.beatbox.data.remote.PairedPhones
 import com.beatbox.data.remote.PrefsStorage
 import com.beatbox.data.remote.RemoteMessage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     /** What was asked of the TV's voice search ("play … on BeatBox"), until Search picks it up. */
@@ -23,14 +31,40 @@ class MainActivity : ComponentActivity() {
         com.beatbox.data.AppInUse.started.value = true
         super.onCreate(savedInstanceState)
         voice.value = spokenQuery(intent)
-        // Paired phones find this TV and control it for as long as OpenTune is open here.
+        // Paired phones find this TV and control it for as long as BeatBox is open here.
         remote = TvRemote(this, PairedPhones(PrefsStorage(this, "remote_phones")))
         remote.start()
         // Keys and text a phone sends through Connect, when it isn't on this TV's Wi-Fi.
         val hook: (RemoteMessage) -> Unit = { message -> remote.deliver(message) }
         remoteHook = hook
         Connect.remoteInput = hook
-        setContent { TvTheme { TvRoot(viewModel(), voice, remote) } }
+        setContent {
+            TvTheme {
+                val maintenance by MaintenanceCheck.state.collectAsState()
+                LaunchedEffect(Unit) {
+                    MaintenanceCheck.refresh(this@MainActivity)
+                    while (true) {
+                        delay(20_000L)
+                        MaintenanceCheck.refresh(this@MainActivity)
+                    }
+                }
+                LaunchedEffect(maintenance.enabled) {
+                    if (maintenance.enabled) {
+                        ViewModelProvider(this@MainActivity)[TvPlayer::class.java].pause()
+                    }
+                }
+                if (maintenance.enabled) {
+                    TvMaintenanceOverlay(maintenance)
+                } else {
+                    TvRoot(viewModel(), voice, remote)
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch { MaintenanceCheck.refresh(this@MainActivity) }
     }
 
     /** Leaving NepTune for the TV's home or another app pauses the music, when asked to (#137). */
