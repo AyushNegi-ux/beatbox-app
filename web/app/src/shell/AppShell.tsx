@@ -10,7 +10,7 @@ import '@/together/room';
 import { useDiscordPresence } from '@/playback/discordPresence';
 import { useLastFmScrobbler } from '@/desktop/lastfm';
 import { useTelegramQueueReporter } from '@/desktop/telegram';
-import { useUpdateAnnouncer } from '@/desktop/updates';
+import { useDesktopUpdate } from '@/desktop/updates';
 import { UpdatePopup } from '@/desktop/UpdatePopup';
 import { startHistoryReporting } from '@/playback/historyReporting';
 import { startListenLearning } from '@/playback/listens';
@@ -135,7 +135,14 @@ export function AppShell() {
   useDiscordPresence();
   useLastFmScrobbler();
   useTelegramQueueReporter();
-  useUpdateAnnouncer();
+  const desktopUpdate = useDesktopUpdate();
+  const updateRequired =
+    isDesktop &&
+    !!desktopUpdate &&
+    (desktopUpdate.step === 'available' || desktopUpdate.step === 'downloading' || desktopUpdate.step === 'opened') &&
+    !!desktopUpdate.latest;
+  const updateRequiredRef = useRef(updateRequired);
+  updateRequiredRef.current = updateRequired;
   usePageScroll();
   const edge = useScrollEdge();
   // Plays into the account's YouTube Music history (Settings › Share Listening Activity).
@@ -155,7 +162,7 @@ export function AppShell() {
   useEffect(
     () =>
       onDesktopCommand((command) => {
-        if (useMaintenance.getState().state.enabled) return;
+        if (useMaintenance.getState().state.enabled || updateRequiredRef.current) return;
         const player = usePlayer.getState();
         if (command === 'play-pause') player.togglePlay();
         else if (command === 'next') player.next();
@@ -186,10 +193,10 @@ export function AppShell() {
   }, []);
 
   useEffect(() => {
-    if (maintenance.enabled && playbackStatus === 'playing') {
+    if ((maintenance.enabled || updateRequired) && playbackStatus === 'playing') {
       partyPlayer.pause();
     }
-  }, [maintenance.enabled, playbackStatus]);
+  }, [maintenance.enabled, updateRequired, playbackStatus]);
   // Locked behind the setup popup until the extension is in and allowed.
   const { locked, gate } = useAllowGate();
   const bannerDismissed = useUi((s) => s.installBannerDismissed);
@@ -269,7 +276,7 @@ export function AppShell() {
   }
 
   return (
-    <div className="grid h-full grid-rows-[minmax(0,1fr)_auto]" inert={locked || maintenance.enabled}>
+    <div className="grid h-full grid-rows-[minmax(0,1fr)_auto]" inert={locked || maintenance.enabled || updateRequired}>
       {/* The side panel slides in from beyond the right edge; never let it scroll the page. */}
       <div className="relative min-h-0 overflow-hidden">
         <Appearance />
