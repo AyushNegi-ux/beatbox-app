@@ -112,7 +112,7 @@ export default function ConnectSettingsPage() {
         <section className={`${settingsUi.group} mt-5`}>
           <Toggle
             label="Sync through my YouTube account"
-            detail="Devices signed in to the same account join by themselves. Keeps a private, empty playlist named OpenTune Connect in your library."
+            detail="Devices signed in to the same account join by themselves. Keeps a private, empty playlist named BeatBox Connect in your library."
             checked={saved.accountSync === true}
             onChange={setAccountSync}
           />

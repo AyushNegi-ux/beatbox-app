@@ -724,6 +724,6 @@ describe('the group kept in the YouTube account', () => {
     const item = (title: string, id: string) => ({ musicTwoRowItemRenderer: { title: { runs: [{ text: title, navigationEndpoint: { browseEndpoint: { browseId: id } } }] } } });
     expect(pick({ contents: [item('NepTune Connect', 'VLPL456')] })).toBe('VLPL456');
     // The web player still makes it under the name released phone apps look for.
-    expect(TITLE).toBe('OpenTune Connect');
+    expect(TITLE).toBe('BeatBox Connect');
   });
 });
