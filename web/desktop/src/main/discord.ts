@@ -25,10 +25,10 @@ const OP_HANDSHAKE = 0;
 const OP_FRAME = 1;
 const OP_CLOSE = 2;
 const RETRY_MS = 15_000;
-const SITE = 'https://justshivv.github.io/Opentune/';
-const APP_NAME = 'NepTune';
+const SITE = 'https://ayushnegi-ux.github.io/beatbox-app/';
+const APP_NAME = 'BeatBox';
 /** The app's mark, as the phone's card carries it. */
-export const LOGO_URL = 'https://raw.githubusercontent.com/justshivv/Opentune/main/site/icon-512.png';
+export const LOGO_URL = 'https://raw.githubusercontent.com/AyushNegi-ux/beatbox-app/main/site/icon-512.png';
 
 export const BUILD_APP_ID: string = typeof __DISCORD_APP_ID__ === 'string' && APP_ID.test(__DISCORD_APP_ID__) ? __DISCORD_APP_ID__ : '';
 
@@ -77,7 +77,7 @@ export function activityOf(track: DiscordNowPlaying, options: DiscordPresenceOpt
   if (options.button2Visible) {
     // A web address given as the second button's text is where the button goes.
     const text = options.button2Text.trim();
-    buttons.push({ label: label(resolve(text, track), 'Visit NepTune'), url: isLink(text) && text.length <= 512 ? text : SITE });
+    buttons.push({ label: label(resolve(text, track), 'Visit BeatBox'), url: isLink(text) && text.length <= 512 ? text : SITE });
   }
   const image = cover(track.artworkUrl);
   const name = line(options.activityName.trim() || APP_NAME);

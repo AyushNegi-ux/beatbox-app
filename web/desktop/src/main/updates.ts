@@ -23,8 +23,8 @@ export function builtInKey(): string {
   return typeof __UPDATE_PUBLIC_KEY__ === 'string' ? __UPDATE_PUBLIC_KEY__ : '';
 }
 
-export const LATEST_RELEASE = 'https://api.github.com/repos/justshivv/Opentune/releases/latest';
-export const RELEASES_PAGE = 'https://github.com/justshivv/Opentune/releases/latest';
+export const LATEST_RELEASE = 'https://api.github.com/repos/AyushNegi-ux/beatbox-app/releases/latest';
+export const RELEASES_PAGE = 'https://github.com/AyushNegi-ux/beatbox-app/releases/latest';
 
 const AUTO_FIRST_MS = 15_000;
 const AUTO_EVERY_MS = 6 * 60 * 60 * 1000;
@@ -84,7 +84,7 @@ export function isNewer(latest: string, current: string): boolean {
  * can install itself.
  */
 export function pickAsset(assets: ReleaseAsset[], host: Host): { asset: ReleaseAsset; kind: InstallKind } | null {
-  const find = (suffix: string) => assets.find((a) => a.name.startsWith('NepTune-') && !/^NepTune-(desktop|Classic)-/.test(a.name) && a.name.endsWith(suffix));
+  const find = (suffix: string) => assets.find((a) => a.name.startsWith('BeatBox-') && !/^BeatBox-(desktop|Classic|TV)-/.test(a.name) && a.name.endsWith(suffix));
   const pick = (suffix: string, kind: InstallKind) => {
     const asset = find(suffix);
     return asset ? { asset, kind } : null;
@@ -231,7 +231,7 @@ export class Updater {
     const checkedAt = (this.deps.now ?? Date.now)();
     try {
       const response = await this.deps.fetch(LATEST_RELEASE, {
-        headers: { Accept: 'application/vnd.github+json', 'User-Agent': `NepTune/${this.deps.version}` },
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': `BeatBox/${this.deps.version}` },
         signal: AbortSignal.timeout(15_000),
       });
       if (response.status === 404) return this.set({ step: 'current', checkedAt }, true);
@@ -264,7 +264,7 @@ export class Updater {
     if (!this.deps.publicKey.trim()) throw new Error('This build can’t check updates itself. Download it from the release page.');
     const picked = pickAsset(release.assets, this.deps.host);
     if (!picked) throw new Error('There’s no installer for this system that the app can run itself.');
-    const sumsName = `NepTune-desktop-${release.tag}-SHA256SUMS.txt`;
+    const sumsName = `BeatBox-desktop-${release.tag}-SHA256SUMS.txt`;
     const sums = release.assets.find((a) => a.name === sumsName);
     const sig = release.assets.find((a) => a.name === `${sumsName}.sig`);
     if (!sums || !sig) throw new Error('This release isn’t signed for in-app updates.');
@@ -307,7 +307,7 @@ export class Updater {
     this.set({ step: 'downloading', received: 0, note: undefined });
     let dir: string | null = null;
     try {
-      dir = join(this.deps.downloadDir, `neptune-${ready.version}-${Math.random().toString(36).slice(2, 10)}`);
+      dir = join(this.deps.downloadDir, `beatbox-${ready.version}-${Math.random().toString(36).slice(2, 10)}`);
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       const part = join(dir, `${ready.asset.name}.part`);
       const digest = await this.save(ready.asset, part);

@@ -113,8 +113,12 @@
       .map(cleanNote).filter(Boolean).slice(0, 4);
   };
   const apkOf = (rel) => {
-    const assets = rel.assets || [];
+    const assets = (rel.assets || []).filter((a) => !/-TV-/i.test(a.name));
     return assets.find((a) => /universal\.apk$/.test(a.name)) || assets.find((a) => /\.apk$/.test(a.name));
+  };
+  const tvApkOf = (rel) => {
+    const assets = rel.assets || [];
+    return assets.find((a) => /-TV-.*\.apk$/i.test(a.name)) || null;
   };
 
   function renderReleases(list, live) {
@@ -147,6 +151,13 @@
     if (notes.length) $("ver-note").textContent = notes[0];
     // Download buttons point straight at the newest universal APK; without one, GitHub's latest page.
     document.querySelectorAll("[data-latest-apk]").forEach((link) => { link.href = url || LATEST_PAGE; });
+    const tvApk = tvApkOf(rel);
+    document.querySelectorAll("[data-tv-apk]").forEach((link) => {
+      link.href = tvApk ? tvApk.browser_download_url : (url || LATEST_PAGE);
+      const sub = link.querySelector(".sub");
+      if (tvApk && tvApk.size && !sub) link.insertAdjacentHTML("beforeend", ' <span class="sub">' + mb(tvApk.size) + "</span>");
+      else if (tvApk && tvApk.size && sub) sub.textContent = mb(tvApk.size);
+    });
     const size = $("dl-size");
     size.hidden = !(url && apk.size);
     if (url && apk.size) size.textContent = mb(apk.size);
@@ -155,14 +166,15 @@
       (apk && apk.size ? " · universal APK, " + mb(apk.size) : "") + ".";
     // Desktop buttons go straight to this release's files once it has them.
     const file = (test) => (rel.assets || []).find((a) => test(a.name));
-    // The Electron app's installers; BeatBox is retired, so its files on older releases are passed over.
-    const current = (re) => file((name) => !/^BeatBox-Classic-/.test(name) && re.test(name));
+    // The Electron app's installers; BeatBox Classic/legacy files are passed over.
+    const current = (re) => file((name) => !/^(BeatBox|NepTune)-Classic-/.test(name) && re.test(name));
     const desktop = { windows: current(/-win-x64\.exe$/) || current(/-win\.exe$/), mac: current(/-mac-arm64\.dmg$/) || current(/\.dmg$/), linux: current(/-linux-x86_64\.AppImage$/) || current(/\.AppImage$/) };
     document.querySelectorAll("[data-desktop]").forEach((link) => {
       const a = desktop[link.dataset.desktop];
       link.href = a ? a.browser_download_url : (rel.html_url || LATEST_PAGE);
       const sub = link.querySelector(".sub");
       if (a && a.size && !sub) link.insertAdjacentHTML("beforeend", ' <span class="sub">' + mb(a.size) + "</span>");
+      else if (a && a.size && sub) sub.textContent = mb(a.size);
     });
     $("rel-intro").textContent = "The newest of " + list.length + (list.length === 1 ? " published build" : " published builds") + ", straight from GitHub Releases.";
     $("rel-source").innerHTML = (live ? "Read live from GitHub." : "As of this site's last update, which follows every release.") +

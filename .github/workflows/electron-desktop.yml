@@ -1,11 +1,15 @@
-# Builds NepTune for desktop (web/desktop: the web player in an Electron window) for Windows,
-# macOS and Linux, and keeps the installers as workflow artifacts. Run by hand with a tag, it
-# builds that tag as the app's version (versionName in app/build.gradle.kts) and attaches the
-# installers to its GitHub release, beside the Compose app's (desktop-release.yml).
+# Builds BeatBox for desktop (web/desktop: the web player in an Electron window) for Windows,
+# macOS and Linux, and keeps the installers as workflow artifacts. Run by hand with a tag (e.g.
+# v1.2.0), it builds from the selected branch and attaches the installers to that GitHub release.
 name: Electron desktop
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach installers to (e.g. v1.2.0)"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -31,14 +35,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ github.ref }}
       # The installers carry the app's version, whatever package.json says.
       - name: Version
         shell: bash
         run: |
           v="$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
           node -e "const f='web/desktop/package.json',p=JSON.parse(require('fs').readFileSync(f,'utf8'));p.version=process.argv[1];require('fs').writeFileSync(f,JSON.stringify(p,null,2)+'\n')" "$v"
-          echo "Building NepTune $v"
+          echo "Building BeatBox $v"
+      # Generate macOS .icns from BeatBox's icon.png on macOS runners.
+      - name: Generate macOS icon
+        if: matrix.name == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="web/desktop/build/icon.png"
+          iconset="$RUNNER_TEMP/BeatBox.iconset"
+          rm -rf "$iconset"
+          mkdir -p "$iconset"
+          for s in 16 32 128 256 512; do
+            sips -z "$s" "$s" "$src" --out "$iconset/icon_${s}x${s}.png" >/dev/null
+            s2=$((s * 2))
+            sips -z "$s2" "$s2" "$src" --out "$iconset/icon_${s}x${s}@2x.png" >/dev/null
+          done
+          iconutil -c icns "$iconset" -o web/desktop/build/icon.icns
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -59,7 +79,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - uses: actions/upload-artifact@v4
         with:
-          name: neptune-desktop-${{ matrix.name }}
+          name: beatbox-desktop-${{ matrix.name }}
           path: |
             web/desktop/release/*.exe
             web/desktop/release/*.dmg
@@ -78,11 +98,11 @@ jobs:
       # For the signing script and the public key the app carries.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ github.ref }}
           path: repo
       - uses: actions/download-artifact@v4
         with:
-          pattern: neptune-desktop-*
+          pattern: beatbox-desktop-*
           path: installers
           merge-multiple: true
       - name: Checksums
@@ -92,13 +112,14 @@ jobs:
           set -euo pipefail
           cd installers
           ls -la
-          sha256sum * > "NepTune-desktop-$TAG-SHA256SUMS.txt"
+          sha256sum * > "../BeatBox-desktop-$TAG-SHA256SUMS.txt"
+          mv "../BeatBox-desktop-$TAG-SHA256SUMS.txt" .
       # The signature the app checks before it runs an update (docs/desktop-updates.md).
       - name: Sign the list for in-app updates
         env:
           TAG: ${{ inputs.tag }}
           DESKTOP_UPDATE_SIGNING_KEY: ${{ secrets.DESKTOP_UPDATE_SIGNING_KEY }}
-        run: repo/scripts/release/sign-update-sums.sh "installers/NepTune-desktop-$TAG-SHA256SUMS.txt" repo
+        run: repo/scripts/release/sign-update-sums.sh "installers/BeatBox-desktop-$TAG-SHA256SUMS.txt" repo
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}

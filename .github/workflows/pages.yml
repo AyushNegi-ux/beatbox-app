@@ -6,7 +6,7 @@ on:
   release:
     types: [published, edited, released]
   workflow_run:
-    workflows: ["Build BeatBox APK"]
+    workflows: ["Build BeatBox APK", "Electron desktop"]
     types: [completed]
   workflow_dispatch:
 
