@@ -6,15 +6,18 @@ import { BridgeCallError } from '@opentune/shared/bridge';
 import { getBridge } from '@/extension/bridge';
 import { fetchPublished, isRetiredSource, mergeCatalog } from './catalog';
 import { askHost } from './hostAccess';
-import { needsVerification, verificationHeaders } from './verification';
+import { addonDisplayName, needsVerification, verificationHeaders } from './verification';
 const KEY = 'opentune:audio-addons';
 const SAAVN_KEY = 'opentune:jiosaavn';
 /** Twenty of the listener's own and twenty published ones at most. */
 function read(): Addon[] { try { const v = JSON.parse(localStorage.getItem(KEY) ?? '[]'); return Array.isArray(v) ? v.filter(x => typeof x?.url === 'string' && typeof x?.name === 'string').slice(0, 40) : []; } catch { return []; } }
 /** The saved list without the retired Monochrome sources, written back once when one was there. */
 function readSources(): Addon[] {
-  const saved = read(), kept = saved.filter(s => !isRetiredSource(s.url));
-  if (kept.length !== saved.length) try { localStorage.setItem(KEY, JSON.stringify(kept)); } catch { /* Dropped again next time. */ }
+  const saved = read();
+  const kept = saved
+    .filter(s => !isRetiredSource(s.url))
+    .map(s => ({ ...s, name: addonDisplayName(s.url, s.name) }));
+  if (JSON.stringify(kept) !== JSON.stringify(saved)) try { localStorage.setItem(KEY, JSON.stringify(kept)); } catch { /* Normalized again next time. */ }
   return kept;
 }
 function readSaavn(): boolean { try { return localStorage.getItem(SAAVN_KEY) !== 'false'; } catch { return true; } }
@@ -128,7 +131,7 @@ export async function addSource(raw: string): Promise<void> {
   const { sources, update } = useAddons.getState();
   if (sources.filter(s => !s.admin).length >= 20) throw new Error('Up to 20 sources can be added');
   if (sources.some(x => x.url === url)) throw new Error('This source is already added');
-  update([...sources, { id: crypto.randomUUID(), name: manifest.name, url, enabled: true }]);
+  update([...sources, { id: crypto.randomUUID(), name: addonDisplayName(url, manifest.name), url, enabled: true }]);
 }
 export async function allowSource(raw: string): Promise<void> {
   const bridge = getBridge(); if (!bridge) throw new Error('Install the BeatBox extension first');
@@ -212,7 +215,7 @@ async function checkSourceSteps(source: Addon, recording: Recording): Promise<Lo
     const bits = Number(stream.bitDepth), rate = Number(stream.sampleRate);
     const flac = /flac/i.test(`${stream.codec ?? ''} ${stream.format ?? ''}`);
     if (error instanceof TypeError && flac && bits >= 16 && rate >= 44100) {
-      return { url, provider: manifest.name, bits, rate, duration: match.duration, sourceId: source.id, cors: false, stated: true };
+      return { url, provider: addonDisplayName(source.url, manifest.name), bits, rate, duration: match.duration, sourceId: source.id, cors: false, stated: true };
     }
     throw error instanceof TypeError ? new Error("its file server doesn't let browsers read the file") : error;
   }
@@ -223,7 +226,7 @@ async function checkSourceSteps(source: Addon, recording: Recording): Promise<Lo
   let info: ReturnType<typeof flacInfo>;
   try { info = flacInfo(bytes); } catch { throw new NoMatch("its file isn't FLAC"); }
   if (Math.abs(info.duration - recording.duration) > 3) throw new NoMatch('its file is a different length');
-  return { url, provider: manifest.name, ...info, sourceId: source.id, cors: true, stated: false };
+  return { url, provider: addonDisplayName(source.url, manifest.name), ...info, sourceId: source.id, cors: true, stated: false };
 }
 /**
  * Asks every enabled source at once and ranks the verified FLAC files by measured

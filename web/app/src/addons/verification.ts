@@ -3,6 +3,13 @@ export const AERTUNE_ADDON = 'https://aertune.aerluc.workers.dev';
 /** Sources whose protected calls are signed with an app-approved browser key. */
 const VERIFIED_ORIGINS = [OFFICIAL_ADDON, AERTUNE_ADDON];
 export const verifiedAddonName = (origin: string): string => origin === OFFICIAL_ADDON ? 'BeatBox' : origin === AERTUNE_ADDON ? 'AuraFLAC' : origin;
+export const addonDisplayName = (url: string, manifestName: string): string => {
+  try {
+    return new URL(url).origin === AERTUNE_ADDON ? 'AuraFLAC' : manifestName;
+  } catch {
+    return manifestName;
+  }
+};
 type Session = { key: CryptoKey; session: string; expires: number; offset: number };
 export type Pairing = { origin: string; id: string; poll: string; code: string; link: string; expires: number; key: CryptoKey };
 const bytes = (s: string) => new TextEncoder().encode(s);
