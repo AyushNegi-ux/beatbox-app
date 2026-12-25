@@ -1,7 +1,7 @@
 {
   "name": "@opentune/desktop",
   "productName": "BeatBox",
-  "description": "BeatBox for Windows, macOS and Linux: the web player in its own window, with the extension's work done by the app itself.",
+  "description": "BeatBox for Windows: the web player in its own window, with the extension's work done by the app itself.",
   "version": "1.2.0",
   "private": true,
   "type": "module",
