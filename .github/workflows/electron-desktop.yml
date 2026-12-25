@@ -10,6 +10,10 @@ on:
         description: "Release tag to attach installers to (e.g. v1.2.0)"
         required: false
         type: string
+      publish_run_id:
+        description: "Optional previous run ID to publish already-built desktop artifacts from (skips build)"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -20,6 +24,7 @@ concurrency:
 
 jobs:
   build:
+    if: inputs.publish_run_id == ''
     strategy:
       fail-fast: false
       matrix:
@@ -89,10 +94,11 @@ jobs:
 
   publish:
     needs: build
-    if: inputs.tag != ''
+    if: always() && inputs.tag != '' && (needs.build.result == 'success' || inputs.publish_run_id != '')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: write
     steps:
       # For the signing script and the public key the app carries.
@@ -101,10 +107,19 @@ jobs:
           ref: ${{ github.ref }}
           path: repo
       - uses: actions/download-artifact@v4
+        if: inputs.publish_run_id == ''
         with:
           pattern: beatbox-desktop-*
           path: installers
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        if: inputs.publish_run_id != ''
+        with:
+          pattern: beatbox-desktop-*
+          path: installers
+          merge-multiple: true
+          run-id: ${{ inputs.publish_run_id }}
+          github-token: ${{ github.token }}
       - name: Checksums
         env:
           TAG: ${{ inputs.tag }}
