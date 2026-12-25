@@ -1,7 +1,6 @@
 import type { DesktopUpdateState } from '@opentune/shared/bridge';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
-import { toast } from '@/components/toastStore';
+import { useEffect } from 'react';
 import { getBridge } from '@/extension/bridge';
 import { useExtension } from '@/extension/useExtension';
 import { queryClient } from '@/lib/queryClient';
@@ -74,14 +73,7 @@ export function updateText(state: DesktopUpdateState | null): string {
   }
 }
 
-/** Mounted once in the shell: says so, once per version, when a new one turns up. */
+/** Mounted once in the shell: kept subscribed so UpdatePopup opens immediately when a new release is found. */
 export function useUpdateAnnouncer(): void {
-  const state = useDesktopUpdate();
-  const told = useRef<string | null>(null);
-  const latest = state?.step === 'available' ? (state.latest ?? null) : null;
-  useEffect(() => {
-    if (!latest || told.current === latest) return;
-    told.current = latest;
-    toast(`BeatBox ${latest} is out. Update it from Settings, About.`);
-  }, [latest]);
+  useDesktopUpdate();
 }

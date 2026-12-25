@@ -11,6 +11,7 @@ import { useDiscordPresence } from '@/playback/discordPresence';
 import { useLastFmScrobbler } from '@/desktop/lastfm';
 import { useTelegramQueueReporter } from '@/desktop/telegram';
 import { useUpdateAnnouncer } from '@/desktop/updates';
+import { UpdatePopup } from '@/desktop/UpdatePopup';
 import { startHistoryReporting } from '@/playback/historyReporting';
 import { startListenLearning } from '@/playback/listens';
 import { Outlet, useLocation, useNavigationType } from 'react-router';
@@ -310,6 +311,7 @@ export function AppShell() {
         </>
       )}
       {isDesktop && <PhoneSignInDialog />}
+      {isDesktop && !maintenance.enabled && <UpdatePopup />}
       {maintenance.enabled && <MaintenanceOverlay state={maintenance} />}
     </div>
   );
