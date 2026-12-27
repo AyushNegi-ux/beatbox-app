@@ -286,7 +286,7 @@ object Cast {
     /** DLNA renderers answer an SSDP search with where their description is. */
     private suspend fun findRenderers(context: Context) {
         val wifi = context.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-        val lock = runCatching { wifi?.createMulticastLock("opentune-cast")?.apply { setReferenceCounted(false); acquire() } }.getOrNull()
+        val lock = runCatching { wifi?.createMulticastLock("beatbox-cast")?.apply { setReferenceCounted(false); acquire() } }.getOrNull()
         val seen = HashSet<String>()
         try {
             DatagramSocket(null).use { socket ->

@@ -153,7 +153,7 @@ private fun SignatureImage(sig: ArtistSignature, name: String, onDrawn: () -> Un
 
 /** A signature as white ink on clear, the paper of a scan dropped away ([ArtistSignatures.whiteInk]). */
 internal object WhiteInk : Transformation() {
-    override val cacheKey = "opentune.whiteInk.v3"
+    override val cacheKey = "beatbox.whiteInk.v3"
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
         val w = input.width

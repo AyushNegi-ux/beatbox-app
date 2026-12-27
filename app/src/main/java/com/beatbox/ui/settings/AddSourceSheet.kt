@@ -85,7 +85,7 @@ internal fun AddSourceSheet(link: String, onClose: () -> Unit) {
         onDismiss = { if (!adding) onClose() },
         title = headerName ?: Tr.t("Add a source"),
         subtitle = if (identified) Tr.t("The official addon for BeatBox") else null,
-        logo = if (identified) com.beatbox.R.drawable.ic_aertune else null,
+        logo = if (identified) com.beatbox.R.drawable.ic_auraflac else null,
         icon = if (identified) null else ImageVector.vectorResource(AppIcons.LibraryMusic),
         dismissible = !adding,
         actions = {

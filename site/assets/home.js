@@ -167,7 +167,7 @@
     // Desktop buttons go straight to this release's files once it has them.
     const file = (test) => (rel.assets || []).find((a) => test(a.name));
     // The Electron app's installers; BeatBox Classic/legacy files are passed over.
-    const current = (re) => file((name) => !/^(BeatBox|NepTune)-Classic-/.test(name) && re.test(name));
+    const current = (re) => file((name) => !/^BeatBox-Classic-/.test(name) && re.test(name));
     const desktop = { windows: current(/-win-x64\.exe$/) || current(/-win\.exe$/) };
     document.querySelectorAll("[data-desktop]").forEach((link) => {
       const a = desktop[link.dataset.desktop];

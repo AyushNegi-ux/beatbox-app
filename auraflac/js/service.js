@@ -143,8 +143,6 @@
     mintedUrl = url;
     document.getElementById('manifestUrl').textContent = displayLabel(url);
     setCopyMode(false);
-    var legacy = document.getElementById('legacyOpen');
-    if (legacy) legacy.href = 'opentune://add-source?url=' + encodeURIComponent(url);
     var cr = document.getElementById('copyRow');
     if (cr) cr.style.display = '';
     var btn = document.getElementById('mintBtn');
