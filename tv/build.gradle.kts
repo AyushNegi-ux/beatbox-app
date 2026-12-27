@@ -5,7 +5,7 @@ plugins {
 }
 
 /*
- * OpenTune for Android TV and Google TV: an app of its own, made for a remote
+ * BeatBox for Android TV and Google TV: an app of its own, made for a remote
  * and a screen across the room, on the same :core as the phone, watch and
  * desktop apps. Its version is the phone app's, read from app/build.gradle.kts.
  */

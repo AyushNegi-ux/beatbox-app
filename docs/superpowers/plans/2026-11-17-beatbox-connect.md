@@ -17,7 +17,7 @@
 
 ## Global Constraints
 
-- **Spec:** `docs/superpowers/specs/2026-11-17-opentune-connect-design.md`.
+- **Spec:** `docs/superpowers/specs/2026-11-17-beatbox-connect-design.md`.
 - **Events:** Nostr kind **21421** (ephemeral), tagged `["t", groupTag]`. The relays are the same `Together.RELAYS` / `RELAYS`.
 - **Key derivation:** `tag = hex(HKDF-SHA256(ikm=secret, salt=empty, info="opentune/connect/tag", L=16))` (32 hex chars). `key = HKDF-SHA256(ikm=secret, salt=empty, info="opentune/connect/key", L=32)`.
 - **Sealing:** AES-GCM, `base64(iv12 || ciphertext+tag16)`, the group tag as associated data. This is the same as the existing `gcmSeal` / `gcmOpen`.
@@ -57,8 +57,8 @@
 ### Task 1: Kotlin group key, sealing and links
 
 **Files:**
-- Create: `core/src/main/java/com/opentune/data/connect/ConnectGroup.kt`
-- Test: `core/src/test/java/com/opentune/data/connect/ConnectGroupTest.kt`
+- Create: `core/src/main/java/com/beatbox/data/connect/ConnectGroup.kt`
+- Test: `core/src/test/java/com/beatbox/data/connect/ConnectGroupTest.kt`
 - Create: `core/src/test/resources/connect/vectors.json`
 
 **Interfaces:**
@@ -76,11 +76,11 @@
 - [ ] **Step 3: Implement.**
 
 ```kotlin
-package com.opentune.data.connect
+package com.beatbox.data.connect
 
-import com.opentune.data.together.gcmOpen
-import com.opentune.data.together.gcmSeal
-import com.opentune.data.together.toHex
+import com.beatbox.data.together.gcmOpen
+import com.beatbox.data.together.gcmSeal
+import com.beatbox.data.together.toHex
 import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Mac
@@ -140,8 +140,8 @@ class ConnectGroup(val secret: ByteArray) {
 ### Task 2: Kotlin messages
 
 **Files:**
-- Create: `core/src/main/java/com/opentune/data/connect/ConnectMessages.kt`
-- Test: `core/src/test/java/com/opentune/data/connect/ConnectMessagesTest.kt`
+- Create: `core/src/main/java/com/beatbox/data/connect/ConnectMessages.kt`
+- Test: `core/src/test/java/com/beatbox/data/connect/ConnectMessagesTest.kt`
 
 **Interfaces:**
 - Produces:
@@ -165,8 +165,8 @@ class ConnectGroup(val secret: ByteArray) {
 ### Task 3: Kotlin session state machine
 
 **Files:**
-- Create: `core/src/main/java/com/opentune/data/connect/ConnectSession.kt`
-- Test: `core/src/test/java/com/opentune/data/connect/ConnectSessionTest.kt`
+- Create: `core/src/main/java/com/beatbox/data/connect/ConnectSession.kt`
+- Test: `core/src/test/java/com/beatbox/data/connect/ConnectSessionTest.kt`
 
 **Interfaces:**
 - Consumes: `RoomTransport` (internal, `data/together/RoomSession.kt`), `NostrEvent.signed`, `Schnorr`.
@@ -224,11 +224,11 @@ class ConnectGroup(val secret: ByteArray) {
 ### Task 4: Android wiring (Connect object, player, volume)
 
 **Files:**
-- Create: `core/src/main/java/com/opentune/data/connect/Connect.kt`
+- Create: `core/src/main/java/com/beatbox/data/connect/Connect.kt`
 - Modify:
-  - `core/src/main/java/com/opentune/playback/PlayerConnection.kt` (add `volume` + `setVolume`);
-  - `core/src/main/java/com/opentune/data/Core.kt` (`Connect.init(app)` next to `Together.init`);
-  - `app/src/main/java/com/opentune/ui/PlayerViewModel.kt` (attach; route controls).
+  - `core/src/main/java/com/beatbox/playback/PlayerConnection.kt` (add `volume` + `setVolume`);
+  - `core/src/main/java/com/beatbox/data/Core.kt` (`Connect.init(app)` next to `Together.init`);
+  - `app/src/main/java/com/beatbox/ui/PlayerViewModel.kt` (attach; route controls).
 
 **Interfaces:**
 - Produces, on `object Connect`:
@@ -263,9 +263,9 @@ class ConnectGroup(val secret: ByteArray) {
 
 **Files:**
 - Create:
-  - `app/src/main/java/com/opentune/ui/connect/DevicesSheet.kt`;
-  - `app/src/main/java/com/opentune/ui/connect/ConnectSettingsScreen.kt`;
-  - `app/src/main/java/com/opentune/ui/connect/RemoteNowPlaying.kt`.
+  - `app/src/main/java/com/beatbox/ui/connect/DevicesSheet.kt`;
+  - `app/src/main/java/com/beatbox/ui/connect/ConnectSettingsScreen.kt`;
+  - `app/src/main/java/com/beatbox/ui/connect/RemoteNowPlaying.kt`.
 - Modify:
   - the full player's top or action row (find the cast/output button in `app/.../ui/player/PlayerScreen.kt` / `PlayerParts.kt`) to add a devices button;
   - the mini player (`app/.../ui/BottomChrome.kt` or `components/PlayerSheet.kt`, wherever the mini player's artist line is drawn) to show `RemoteNowPlaying` while `Connect.controlling != null`;
@@ -314,7 +314,7 @@ class ConnectGroup(val secret: ByteArray) {
 
 **Files:**
 - Create:
-  - `core/src/main/java/com/opentune/data/connect/ConnectAccountSync.kt`;
+  - `core/src/main/java/com/beatbox/data/connect/ConnectAccountSync.kt`;
   - `web/app/src/connect/accountSync.ts`.
 - Test: `ConnectAccountSyncTest.kt`, parsing the description and choosing the playlist from a fixture library response.
 
@@ -332,7 +332,7 @@ class ConnectGroup(val secret: ByteArray) {
 ### Task 8: Translations, build, end-to-end
 
 - [ ] Extract the new strings with `scripts/i18n/extract.py missing de` (find the Connect ones). Translate them into the 26 languages. Merge with the UTF-8, LF and sorted rules used before. Translate the web strings the way the web's i18n does (check `web/app/src/i18n`).
-- [ ] Run `:core:testDebugUnitTest` and `:app:compileDebugKotlin`, then build and install **BeatBox Dev** (`com.opentune.devtest`) on the phone.
+- [ ] Run `:core:testDebugUnitTest` and `:app:compileDebugKotlin`, then build and install **BeatBox Dev** (`com.beatbox.devtest`) on the phone.
 - [ ] Run the web (`pnpm --filter @opentune/app dev`) in the browser pane, with the extension optional for non-YouTube checks.
 - [ ] Manual checklist from the spec:
   - pair by QR;

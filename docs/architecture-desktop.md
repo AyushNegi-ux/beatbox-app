@@ -26,7 +26,7 @@ The files are in `jvmMain`, not `commonMain`, because they still use `java.util.
 
 ## Desktop app layout
 
-All under `desktop/src/main/kotlin/com/opentune/desktop/`.
+All under `desktop/src/main/kotlin/com/beatbox/desktop/`.
 
 | Area | Files |
 |---|---|

@@ -84,7 +84,7 @@ Everything else — offline downloads, local files, casting, Android Auto and mo
 |---|---|
 | **Android** | Build or download the APK from [GitHub Actions / Releases](https://github.com/AyushNegi-ux/beatbox-app/releases). Android 8.0+; `arm64-v8a` fits most phones, `universal` runs on anything. |
 | **Android TV** | TV APK from the `:tv` module, sign in by scanning a code with your phone. [Guide](docs/install.md#android-tv) |
-| **Windows · macOS · Linux** | Desktop builds via Compose Desktop (`:desktop`). |
+| **Windows** | Desktop installer (Windows x64 / arm64) from the latest release. |
 
 ## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/extension-dark.svg"><img src="docs/icons/extension-light.svg" width="38" height="38" align="absmiddle" alt=""></picture> Addons
 

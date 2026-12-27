@@ -7,7 +7,7 @@ YouTube Music, lyrics, the library, history and the player service behave the sa
 
 Install `BeatBox-TV-<version>.apk` from the
 [releases](https://github.com/AyushNegi-ux/beatbox-app/releases) page, then open
-BeatBox from the TV's apps row. The package is `com.opentune.tv`, so it installs
+BeatBox from the TV's apps row. The package is `com.beatbox.app.tv`, so it installs
 beside the phone app on the same device without replacing it.
 
 ## What's in it

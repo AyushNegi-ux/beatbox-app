@@ -16,7 +16,7 @@ What BeatBox does to protect the people who use it, and the rules new code follo
 
 ## Sign-ins at rest on the desktop
 
-`SecretVault` (`desktop/src/main/kotlin/com/opentune/desktop/SecretVault.kt`) keeps the files that hold sign-ins:
+`SecretVault` (`desktop/src/main/kotlin/com/beatbox/desktop/SecretVault.kt`) keeps the files that hold sign-ins:
 
 - the YouTube Music cookies (`prefs/account.properties`)
 - the Subsonic token and salt (`prefs/subsonic.properties`)
@@ -25,7 +25,7 @@ What BeatBox does to protect the people who use it, and the rules new code follo
 
 Each is sealed with AES-256-GCM under a random 256-bit key, with a fresh 12-byte nonce on every write. The file's name is bound in as associated data, so one sealed file can't be swapped for another. The file is created readable and writable by its owner only before anything is written to it.
 
-The key is kept by the system ([KeyBackends.kt](../desktop/src/main/kotlin/com/opentune/desktop/KeyBackends.kt)):
+The key is kept by the system ([KeyBackends.kt](../desktop/src/main/kotlin/com/beatbox/desktop/KeyBackends.kt)):
 
 | System | Where the key is |
 |---|---|

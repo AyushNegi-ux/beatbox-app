@@ -132,7 +132,7 @@ The target picks its own source for each track (lossless add-ons, YouTube) by it
 
 ## Code layout
 
-- **Kotlin, `core/src/main/java/com/opentune/data/connect/`:**
+- **Kotlin, `core/src/main/java/com/beatbox/data/connect/`:**
   - `ConnectGroup.kt`: secret, HKDF, seal/open, links;
   - `ConnectMessages.kt`: `@Serializable` sealed `ConnectMsg`;
   - `ConnectSession.kt`: presence, the active-device tracker, command/ack, transfer state machine; pure apart from an injected transport and clock;

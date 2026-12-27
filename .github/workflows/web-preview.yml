@@ -30,6 +30,6 @@ jobs:
         working-directory: web
       - uses: actions/upload-artifact@v4
         with:
-          name: opentune-web-preview
+          name: beatbox-web-preview
           path: web/app/dist
           if-no-files-found: error

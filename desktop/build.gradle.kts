@@ -8,7 +8,7 @@ plugins {
 }
 
 /*
- * OpenTune for Windows, macOS and Linux. It compiles the parts of :core
+ * BeatBox for desktop. It compiles the parts of :core
  * that are plain Kotlin as they are: the YouTube Music client and parser,
  * the song models, the HTTP client, settings, lyrics and Subsonic.
  * The few Android classes those touch (Context, SharedPreferences, Log)
@@ -127,13 +127,13 @@ val generateBuildConfig = tasks.register("generateBuildConfig") {
     val out = layout.buildDirectory.dir("generated/buildconfig")
     outputs.dir(out)
     inputs.property("version", appVersionName)
-    // OpenTune's Last.fm application, as the phone builds take it (core/build.gradle.kts); empty
+    // BeatBox's Last.fm application, as the phone builds take it (core/build.gradle.kts); empty
     // in a local build, where Settings asks for the listener's own key instead.
     val lastFmKey = providers.environmentVariable("LASTFM_API_KEY").orElse("").map { it.trim() }
     val lastFmSecret = providers.environmentVariable("LASTFM_API_SECRET").orElse("").map { it.trim() }
     inputs.property("lastFmKey", lastFmKey)
     inputs.property("lastFmSecret", lastFmSecret)
-    // OpenTune's own Discord application (discord.com/developers, named "OpenTune"): Discord titles
+    // BeatBox's own Discord application (discord.com/developers, named "BeatBox"): Discord titles
     // the card with the application's name. Empty in a local build, where Settings takes one.
     val discordAppId = providers.environmentVariable("DISCORD_APP_ID").orElse("").map { it.trim() }
     inputs.property("discordAppId", discordAppId)
