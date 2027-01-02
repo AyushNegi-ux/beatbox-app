@@ -176,7 +176,7 @@
     };
   };
   // The pill at the top: a few words for each release. One without a line here says "See what's new".
-  const PILL = { "v1.2.0": "Connect, audio tools and more" };
+  const PILL = { "v1.2.1": "Connect, audio tools and more", "v1.2.0": "Connect, audio tools and more" };
 
   function renderReleases(list, live) {
     const box = $("rel-list");

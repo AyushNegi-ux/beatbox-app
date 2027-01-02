@@ -55,6 +55,12 @@ object WhatsNew {
 
     /** Newest first. Add the coming version's notes at the top when releasing. */
     val NOTES: List<Pair<String, List<Note>>> = listOf(
+        "1.2.1" to listOf(
+            Note(AppIcons.AutoAwesome, "Settings search & seasonal look", "Find any setting instantly with search, plus seasonal snow/fire themes and updated splash screens."),
+            Note(AppIcons.Waves, "New audio & library tools", "AI Music Shield, Library Duplicates finder, Crossfeed, Virtual Speakers, Spectral fake-FLAC check, and offline ReplayGain tags."),
+            Note(AppIcons.Groups, "Connect & Music Assistant", "Upgraded encrypted Connect sync, invite links, knock notices, and Music Assistant speaker casting."),
+            Note(AppIcons.Update, "Fixes & reliability", "Updated TV About credits, 35 language translations, improved Discord/updater safety, and fixed invite/pairing links and built-in config."),
+        ),
         "1.2.0" to listOf(
             Note(AppIcons.AutoAwesome, "Liquid Glass & Player designs", "Frosted glass chrome alongside Classic, Poster, Material, Vinyl, Cassette, Halo and Polaroid player layouts."),
             Note(AppIcons.PlayCircle, "Music videos, fixed", "Switching from a playing song to Video or opening videos from Home resolves cleanly without getting stuck loading."),

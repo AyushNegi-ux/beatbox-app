@@ -241,6 +241,7 @@ fun SettingsScreen(nav: TvNav) {
         item(key = "about") {
             TvRowButton(
                 "BeatBox for TV", {}, Modifier.safeSides(),
+                subtitle = "Created by Ayush Negi · @AyushNegi-ux",
                 icon = AppIcons.Info, value = com.beatbox.core.BuildConfig.VERSION_NAME, focusKey = "about",
             )
         }

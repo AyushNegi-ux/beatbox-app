@@ -2,7 +2,7 @@
   "name": "@opentune/desktop",
   "productName": "BeatBox",
   "description": "BeatBox for Windows: the web player in its own window, with the extension's work done by the app itself.",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "type": "module",
   "main": "dist/main/index.cjs",

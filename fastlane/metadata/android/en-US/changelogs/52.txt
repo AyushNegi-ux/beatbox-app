@@ -1,0 +1,8 @@
+BeatBox v1.2.1
+
+- Settings fuzzy search, seasonal effects, and refreshed icons/splash screens
+- AI Music Shield, Library Duplicates finder, Crossfeed, Virtual Speakers, SpectralCheck, and ReplayGain offline tags
+- Upgraded Connect sync (add-ons, podcasts, shared settings, ML-KEM invites) and Music Assistant casting
+- Playback reliability upgrades, 35 updated language translations, and Discord/updater safety fixes
+- Added creator credit subtitle in Android TV / Google TV About section
+- Fixed built-in config, invite/pairing links, Windows popup branding, and mandatory update flow
