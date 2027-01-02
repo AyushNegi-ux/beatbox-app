@@ -97,11 +97,11 @@ class UpdateCheckTest {
     @Test fun readsTheLatestReleaseFromWhereTheReleasesPageLeads() {
         val r = UpdateCheck.fromPage("https://github.com/AyushNegi-ux/beatbox-app/releases/tag/v1.2.0", listOf("arm64-v8a", "armeabi-v7a"))!!
         assertEquals("1.2.0", r.version)
-        assertEquals("NepTune-v1.2.0-arm64-v8a.apk", r.apk?.name)
-        assertEquals("https://github.com/AyushNegi-ux/beatbox-app/releases/download/v1.2.0/NepTune-v1.2.0-arm64-v8a.apk", r.apk?.url)
+        assertEquals("BeatBox-v1.2.0-arm64-v8a.apk", r.apk?.name)
+        assertEquals("https://github.com/AyushNegi-ux/beatbox-app/releases/download/v1.2.0/BeatBox-v1.2.0-arm64-v8a.apk", r.apk?.url)
         assertEquals("https://github.com/AyushNegi-ux/beatbox-app/releases/download/v1.2.0/SHA256SUMS.txt", r.sums?.url)
         // A processor releases have no APK of their own for gets the universal one.
-        assertEquals("NepTune-v1.2.0-universal.apk", UpdateCheck.fromPage("https://github.com/AyushNegi-ux/beatbox-app/releases/tag/v1.2.0", listOf("riscv64"))!!.apk?.name)
+        assertEquals("BeatBox-v1.2.0-universal.apk", UpdateCheck.fromPage("https://github.com/AyushNegi-ux/beatbox-app/releases/tag/v1.2.0", listOf("riscv64"))!!.apk?.name)
         // No release yet: the page stays on the release list.
         assertNull(UpdateCheck.fromPage("https://github.com/AyushNegi-ux/beatbox-app/releases", listOf("arm64-v8a")))
     }

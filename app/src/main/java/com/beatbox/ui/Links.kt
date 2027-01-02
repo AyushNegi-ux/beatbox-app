@@ -26,7 +26,7 @@ sealed interface LinkTarget {
     data class SpotifyImport(val text: String) : LinkTarget
     /** An invite to a Listen together room. */
     data class Together(val code: String) : LinkTarget
-    /** An AerTune add link from its website (opentune://add-source?url=...): the install sheet's offer. */
+    /** An AuraFLAC add link from its website (beatbox://add-source?url=...): the install sheet's offer. */
     data class AddSource(val url: String) : LinkTarget
     /** A link adding this phone to the person's devices (see Connect). */
     data class Connect(val secret: String) : LinkTarget

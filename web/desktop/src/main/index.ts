@@ -249,7 +249,7 @@ if (!app.requestSingleInstanceLock()) {
           defaultId: 0,
           cancelId: 1,
           message: 'Let BeatBox reach these audio add-on hosts?',
-          detail: `${hosts.join('\n')}\n\nNepTune sends them only what an add-on lookup needs: no cookies and no account.`,
+          detail: `${hosts.join('\n')}\n\nBeatBox sends them only what an add-on lookup needs: no cookies and no account.`,
         };
         const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
         return response === 0;
