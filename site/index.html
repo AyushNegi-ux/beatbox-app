@@ -34,7 +34,7 @@
 <link rel="preload" as="font" href="assets/outfit.woff2" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/site.css">
 <link rel="stylesheet" href="assets/splash.css">
-<noscript><style>#splash{display:none}</style></noscript>
+<noscript><style>#splash,.lyrics-btn{display:none}</style></noscript>
 <link rel="preload" as="image" href="img/covers/weeknd.webp" type="image/webp">
 <script type="application/ld+json">
 {
@@ -82,12 +82,15 @@
       <ul class="nav-links">
         <li class="opt"><a href="#features">Features</a></li>
         <li><a href="#download">Download</a></li>
+        <li class="opt"><a href="player/">Web player</a></li>
         <li class="opt"><a href="#credits">Creator</a></li>
         <li class="opt"><a href="#faq">FAQ</a></li>
       </ul>
     </nav>
-    <a class="btn btn-primary" href="https://github.com/AyushNegi-ux/beatbox-app/releases/latest" data-latest-apk><svg aria-hidden="true"><use href="#i-down"/></svg>Get the app</a>
+    <a class="btn btn-primary" href="#download" data-get-row><svg aria-hidden="true"><use href="#i-down"/></svg>Get the app</a>
+    <button type="button" class="menu-btn" id="menuBtn" aria-expanded="false" aria-controls="menu" aria-label="Menu" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path class="m1" d="M4 8h16"/><path class="m2" d="M4 16h16"/></svg></button>
   </div>
+  <nav class="menu" id="menu" aria-label="Menu" hidden><ul><li><a href="#features">Features</a></li><li><a href="#download">Download</a></li><li><a href="player/">Web player</a></li><li><a href="#whats-new">What's new</a></li><li><a href="#credits">Creator</a></li><li><a href="#faq">FAQ</a></li></ul></nav>
 </header>
 
 <main id="main">
@@ -100,8 +103,8 @@
         <h1>Every song.<br><em>No ads.</em></h1>
         <p class="lede">BeatBox plays your favourite music with synced lyrics, offline downloads, live radio, podcasts and listening together. No account, no subscription.</p>
         <div class="btn-row">
-          <a class="btn btn-primary" href="https://github.com/AyushNegi-ux/beatbox-app/releases/latest" data-latest-apk><svg aria-hidden="true"><use href="#i-down"/></svg>Download for Android <span class="sub" id="dl-size" hidden></span></a>
-          <a class="btn" href="#features">Explore features</a>
+          <a class="btn btn-primary" href="#download" data-get><svg aria-hidden="true"><use href="#i-down"/></svg><span data-get-label>Get the app</span> <span class="sub" data-get-size hidden></span></a>
+          <a class="btn" href="player/" data-browser><svg aria-hidden="true"><use href="#i-play"/></svg>Play in your browser <span class="sub">needs an extension</span></a>
         </div>
         <p class="hero-meta">Android 8.0 or newer · GPL-3.0 · By <a href="https://github.com/AyushNegi-ux">Ayush Negi</a></p>
       </div>
@@ -148,12 +151,15 @@
 
   <section class="section" id="features" aria-labelledby="features-title">
     <div class="wrap chapter">
-      <p class="karaoke" aria-label="Four lines of a song, each word lighting up as it is sung">
+      <div class="sung">
+      <p class="karaoke" id="karaoke" aria-label="Four lines of a song, each word lighting up as it is sung">
         <span class="kl" style="--l:0.0s"><span class="kw" style="--t:0.0s">Turn <i aria-hidden="true">Turn</i></span><span class="kw" style="--t:0.28s">it <i aria-hidden="true">it</i></span><span class="kw" style="--t:0.56s">up, <i aria-hidden="true">up,</i></span><span class="kw" style="--t:0.84s">let <i aria-hidden="true">let</i></span><span class="kw" style="--t:1.12s">the <i aria-hidden="true">the</i></span><span class="kw" style="--t:1.4s">evening <i aria-hidden="true">evening</i></span><span class="kw" style="--t:1.68s">glow<i aria-hidden="true">glow</i></span></span>
         <span class="kl" style="--l:2.4s"><span class="kw" style="--t:2.4s">Every <i aria-hidden="true">Every</i></span><span class="kw" style="--t:2.68s">street <i aria-hidden="true">street</i></span><span class="kw" style="--t:2.96s">is <i aria-hidden="true">is</i></span><span class="kw" style="--t:3.24s">a <i aria-hidden="true">a</i></span><span class="kw" style="--t:3.52s">melody<i aria-hidden="true">melody</i></span></span>
         <span class="kl" style="--l:4.8s"><span class="kw" style="--t:4.8s">Sing <i aria-hidden="true">Sing</i></span><span class="kw" style="--t:5.08s">it <i aria-hidden="true">it</i></span><span class="kw" style="--t:5.36s">back <i aria-hidden="true">back</i></span><span class="kw" style="--t:5.64s">so <i aria-hidden="true">so</i></span><span class="kw" style="--t:5.92s">the <i aria-hidden="true">the</i></span><span class="kw" style="--t:6.2s">whole <i aria-hidden="true">whole</i></span><span class="kw" style="--t:6.48s">town <i aria-hidden="true">town</i></span><span class="kw" style="--t:6.76s">knows<i aria-hidden="true">knows</i></span></span>
         <span class="kl" style="--l:7.2s"><span class="kw" style="--t:7.2s">This <i aria-hidden="true">This</i></span><span class="kw" style="--t:7.48s">one <i aria-hidden="true">one</i></span><span class="kw" style="--t:7.76s">is <i aria-hidden="true">is</i></span><span class="kw" style="--t:8.04s">yours, <i aria-hidden="true">yours,</i></span><span class="kw" style="--t:8.32s">and <i aria-hidden="true">and</i></span><span class="kw" style="--t:8.6s">it <i aria-hidden="true">it</i></span><span class="kw" style="--t:8.88s">plays <i aria-hidden="true">plays</i></span><span class="kw" style="--t:9.16s">free<i aria-hidden="true">free</i></span></span>
       </p>
+      <button type="button" class="lyrics-btn" id="lyricsBtn" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path class="i-pause" fill="currentColor" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/><path class="i-play" fill="currentColor" d="M8 5.5v13l10.5-6.5z"/></svg><span>Pause the lyrics</span></button>
+      </div>
       <div class="chapter-copy reveal">
         <h2 id="features-title">Lyrics that keep time.</h2>
         <p>Lines light up word by word as they're sung. Tap a line to jump there, or share the ones you love as a video.</p>
@@ -197,6 +203,18 @@
         <figure><div class="screen"><img src="img/app/together.webp" width="640" height="1387" loading="lazy" alt="A Listen together room with its code, three listeners and the song playing."></div><figcaption><b>Listen together</b>Share a room code and friends hear the same second of the same song, kept in step over an encrypted connection.</figcaption></figure>
         <figure><div class="screen"><img src="img/app/radio.webp" width="640" height="1387" loading="lazy" alt="Live radio stations near you, each with its distance, format and bitrate."></div><figcaption><b>Live radio near you</b>More than 50,000 stations, sorted by distance, with each stream's format and bitrate.</figcaption></figure>
         <figure><div class="screen"><img src="img/app/podcasts.webp" width="640" height="1387" loading="lazy" alt="The podcasts page: followed shows and their latest episodes."></div><figcaption><b>Podcasts that remember</b>Follow shows and every episode picks up where you stopped, next to your music.</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="big-title">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <h2 id="big-title">Made for the big screen.</h2>
+        <p>A dedicated TV app built for a remote, with large type and synced lyrics side by side.</p>
+      </div>
+      <div class="big big-single">
+        <figure><img class="frame" src="img/app/tv.webp" width="1600" height="900" loading="lazy" alt="BeatBox on a TV: the song playing on the left and its lyrics in large type on the right."><figcaption><b>Android TV and Google TV</b>Large type, and everything a few presses away.</figcaption></figure>
       </div>
     </div>
   </section>
@@ -257,36 +275,37 @@
         <h2 id="download-title">Get BeatBox for Android.</h2>
         <p class="version" id="android-version">The latest release, straight from GitHub.</p>
         <div class="btn-row">
-          <a class="btn btn-primary" href="https://github.com/AyushNegi-ux/beatbox-app/releases/latest" data-latest-apk><svg aria-hidden="true"><use href="#i-down"/></svg>Download the APK</a>
-          <a class="btn" href="https://github.com/AyushNegi-ux/beatbox-app/releases">All releases</a>
+          <a class="btn btn-primary" href="https://github.com/AyushNegi-ux/beatbox-app/releases/latest" data-file="arm64"><svg aria-hidden="true"><use href="#i-down"/></svg>Download the APK</a>
+          <a class="btn" href="https://github.com/AyushNegi-ux/beatbox-app/releases/latest" data-file="universal">Universal APK</a>
         </div>
         <ol class="steps">
-          <li><b>Download the APK</b><span>The universal build runs on every phone with Android 8.0 or newer.</span></li>
+          <li><b>Download the APK</b><span>This is the 64-bit build most phones use. If Android says it isn't compatible, take the universal one: bigger, and it runs on any phone with Android 8.0 or newer.</span></li>
           <li><b>Allow the install</b><span>Open the file. If Android asks, let your browser install apps, just this once.</span></li>
           <li><b>Press play</b><span>No sign-in needed. BeatBox checks for updates daily and can update itself.</span></li>
         </ol>
         <p class="small-print">Every release lists the SHA-256 checksums of its APKs. You can also follow it with <a href="https://github.com/ImranR98/Obtainium">Obtainium</a>.</p>
       </div>
       <ul class="elsewhere reveal" id="everywhere">
-        <li>
+        <li id="get-tv">
           <h3>Android TV and Google TV</h3>
-          <p>A dedicated APK built for Android TV and Google TV remotes. Sign in by scanning a code with your phone.</p>
-          <div class="btn-row"><a class="btn btn-sm" href="https://github.com/AyushNegi-ux/beatbox-app/releases/latest" data-tv-apk>Get the APK for your TV</a></div>
+          <p>A separate app made for the remote. Sign in by scanning a code with your phone.</p>
+          <div class="btn-row"><a class="btn btn-sm" href="https://github.com/AyushNegi-ux/beatbox-app/releases/latest" data-file="tv">TV APK</a></div>
         </li>
-        <li>
+        <li id="get-computer">
           <h3>Windows</h3>
           <p>A desktop app with a sidebar, lyrics beside the page and the queue in view.</p>
           <div class="btn-row">
-            <a class="btn btn-sm" href="https://github.com/AyushNegi-ux/beatbox-app/releases/latest" data-desktop="windows">Windows</a>
+            <a class="btn btn-sm" href="https://github.com/AyushNegi-ux/beatbox-app/releases/latest" data-file="windows">Windows</a>
           </div>
-          <p class="note">Not yet signed by Microsoft, so Windows may show a warning on the first launch.</p>
+          <p class="note">Not yet signed by Microsoft, so the first launch may show a warning. Choose More info, then Run anyway.</p>
         </li>
-        <li>
-          <h3>Web player</h3>
-          <p>Listen in Chrome, Edge, Brave or Firefox with the BeatBox browser extension.</p>
+        <li id="get-browser">
+          <h3>In your browser</h3>
+          <p>Needs our extension, which isn't in the browser stores yet, so you add it by hand.</p>
           <div class="btn-row">
-            <a class="btn btn-sm" href="player/">Open web player</a>
+            <a class="btn btn-sm" href="player/"><svg aria-hidden="true"><use href="#i-play"/></svg>Open the web player</a>
           </div>
+          <p class="note">In Chrome, Edge and Brave you download a zip, unpack it, turn on Developer mode and load the folder. In Firefox it's a temporary add-on that goes away when the browser closes. The desktop app needs none of this.</p>
         </li>
         <li>
           <h3>Created by Ayush Negi</h3>
@@ -334,10 +353,10 @@
         <details><summary>Is BeatBox free and ad-free?</summary><p>Yes. BeatBox is free, open-source software under GPL-3.0, with no ads and no subscription. The source is on <a href="https://github.com/AyushNegi-ux/beatbox-app">GitHub</a>.</p></details>
         <details><summary>Do I need an account?</summary><p>No. Search and play straight away. You can sign in to YouTube Music if you want your likes and playlists, and connect Spotify, Last.fm or ListenBrainz if you use them.</p></details>
         <details><summary>Can I listen offline?</summary><p>Yes. Download songs, albums or whole playlists from their menus, and play the music files already on your phone.</p></details>
-        <details><summary>Which Android phones are supported?</summary><p>Android 8.0 or newer. The download button gets the universal APK, which runs on any processor; arm64 builds for newer phones are on <a href="https://github.com/AyushNegi-ux/beatbox-app/releases/latest">GitHub</a>.</p></details>
+        <details><summary>Which Android phones are supported?</summary><p>Android 8.0 or newer. The download button gets the 64-bit build, which most phones use. The universal APK is larger and runs on any processor. Builds for single processor types are on <a href="https://github.com/AyushNegi-ux/beatbox-app/releases/latest">GitHub</a>.</p></details>
         <details><summary>Is it on the Play Store?</summary><p>No. Official builds come only from BeatBox's <a href="https://github.com/AyushNegi-ux/beatbox-app/releases">GitHub Releases</a>, each with checksums. Apps such as Obtainium can follow that page and keep it updated.</p></details>
-        <details><summary>Can I use it on a computer or a TV?</summary><p>Yes. There is a dedicated APK for Android TV and Google TV, plus a desktop app for Windows.</p></details>
-        <details><summary>What does BeatBox collect?</summary><p>Usage counting sends a random installation ID, the app version and daily play totals, never song titles or your name. You can turn it off in Settings › About. The <a href="privacy/">privacy page</a> has the details.</p></details>
+        <details><summary>Can I use it on a computer or a TV?</summary><p>Yes. There's a desktop app for Windows, a separate app for Android TV and Google TV, and a <a href="player/">web player</a> for Chrome, Edge, Brave and Firefox that needs <a href="#get-browser">an extension you add by hand</a>.</p></details>
+        <details><summary>What does BeatBox collect?</summary><p>The Android phone app counts usage, and this is on by default. It sends a random installation ID, the app version, and for each day you use the app, its date and how many songs you played. It never sends song titles or your name. Turn it off in Settings › About › Count this phone in usage numbers. The TV, Windows desktop and web versions don't count usage. The <a href="privacy/">privacy page</a> has the details.</p></details>
       </div>
     </div>
   </section>
@@ -347,8 +366,8 @@
       <h2 id="closing-title">Press play.</h2>
       <p>Free, open source, and yours to keep.</p>
       <div class="btn-row">
-        <a class="btn btn-primary" href="https://github.com/AyushNegi-ux/beatbox-app/releases/latest" data-latest-apk><svg aria-hidden="true"><use href="#i-down"/></svg>Download for Android</a>
-        <a class="btn" href="https://github.com/AyushNegi-ux/beatbox-app"><svg aria-hidden="true"><use href="#i-gh"/></svg>View on GitHub</a>
+        <a class="btn btn-primary" href="#download" data-get><svg aria-hidden="true"><use href="#i-down"/></svg><span data-get-label>Get the app</span></a>
+        <a class="btn" href="#everywhere">Every device</a>
       </div>
     </div>
   </section>
@@ -361,7 +380,7 @@
         <a class="brand" href="./"><img src="img/beatbox-logo.png" alt="" width="32" height="32" style="border-radius:8px">BeatBox</a>
         <p style="margin-top:12px;max-width:34ch">Creator of BeatBox. Turning code and passion into seamless audio experiences. By Ayush Negi.</p>
       </div>
-      <div><h3>App</h3><ul><li><a href="#features">Features</a></li><li><a href="#download">Download</a></li><li><a href="#whats-new">What's new</a></li><li><a href="#credits">Creator</a></li></ul></div>
+      <div><h3>App</h3><ul><li><a href="#features">Features</a></li><li><a href="#download">Download</a></li><li><a href="player/">Web player</a></li><li><a href="#whats-new">What's new</a></li><li><a href="#credits">Creator</a></li></ul></div>
       <div><h3>Project</h3><ul><li><a href="https://github.com/AyushNegi-ux/beatbox-app">Source code</a></li><li><a href="addons/">Audio add-ons</a></li><li><a href="https://github.com/AyushNegi-ux/beatbox-app/blob/main/LICENSE">GPL-3.0 licence</a></li><li><a href="privacy/">Privacy</a></li></ul></div>
       <div><h3>Connect</h3><ul><li><a href="https://www.instagram.com/aaayush_uk15?cnvx=MW9uM3BlOTRud2kzdg==">Instagram</a></li><li><a href="https://t.me/ca4derXowner">Telegram</a></li><li><a href="mailto:ayushnegi20567@gmail.com">ayushnegi20567@gmail.com</a></li><li><span>UPI: ayush46@fam</span></li></ul></div>
     </div>
@@ -372,6 +391,7 @@
 <script src="download-tracking.js" defer></script>
 <script src="assets/glass.js" defer></script>
 <script src="assets/cursor.js" defer></script>
+<script src="assets/nav.js" defer></script>
 <script src="assets/looks.js" defer></script>
 <script src="assets/player3d.js" defer></script>
 <script src="assets/home.js" defer></script>

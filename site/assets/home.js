@@ -60,8 +60,7 @@
       }, 160);
       pos = song.at;
       paint();
-    cover(1);
-      cover(at + 1 < SONGS.length ? at + 1 : 0);
+      cover((at + 1) % SONGS.length);
     }
     const schedule = () => {
       clearInterval(timer);
@@ -88,11 +87,57 @@
     schedule();
   })();
 
-  /* Header: a little more solid once the page has moved. */
-  const nav = $("nav");
-  const onScroll = () => nav.classList.toggle("scrolled", scrollY > 8);
-  addEventListener("scroll", onScroll, { passive: true });
-  onScroll();
+  /* The lyrics can be stopped: they loop for as long as the page is open. */
+  const lyricsBtn = $("lyricsBtn");
+  if (lyricsBtn) lyricsBtn.addEventListener("click", () => {
+    const paused = lyricsBtn.parentElement.classList.toggle("paused");
+    lyricsBtn.setAttribute("aria-pressed", String(paused));
+    lyricsBtn.lastElementChild.textContent = paused ? "Play the lyrics" : "Pause the lyrics";
+  });
+
+  /* The download buttons name the device the page is open on (Android, Android TV, Windows). */
+  const DEVICES = {
+    android: { label: "Download for Android", row: "download", file: "arm64" },
+    tv: { label: "Get it for your TV", row: "get-tv" },
+    windows: { label: "Download for Windows", row: "get-computer", file: "windows" },
+  };
+  const device = (() => {
+    const ua = navigator.userAgent;
+    if (/Android TV|GoogleTV|Google TV|BRAVIA|\bAFT\w/i.test(ua)) return "tv";
+    if (/Android/i.test(ua)) return "android";
+    if (/Windows/.test(ua)) return "windows";
+    return null;
+  })();
+  const get = device && { ...DEVICES[device] };
+  const files = {};
+  // A 32-bit phone can't install the 64-bit build.
+  if (device === "android" && /armv7|i686/.test(navigator.platform || "")) get.file = "universal";
+  function aimButtons() {
+    if (!get) return;
+    const file = get.file && files[get.file];
+    document.querySelectorAll("[data-get-row]").forEach((a) => { a.href = "#" + get.row; });
+    document.querySelectorAll("[data-get]").forEach((a) => {
+      a.href = file ? file.browser_download_url : "#" + get.row;
+      a.querySelector("[data-get-label]").textContent = get.label;
+      const size = a.querySelector("[data-get-size]");
+      if (size) { size.hidden = !(file && file.size); if (file && file.size) size.textContent = mb(file.size); }
+    });
+  }
+  if (get) {
+    const row = $(get.row);
+    if (row && row.tagName === "LI") row.classList.add("yours");
+    // The extension doesn't exist for phones and TVs, so the browser player can't be offered there.
+    if (["android", "tv"].includes(device)) document.querySelectorAll("[data-browser]").forEach((a) => {
+      a.href = "#everywhere";
+      a.textContent = "Every device";
+    });
+    // Chromium can say which processor a Windows PC has.
+    const uad = navigator.userAgentData;
+    if (device === "windows" && uad && uad.getHighEntropyValues) uad.getHighEntropyValues(["architecture"]).then(({ architecture }) => {
+      if (architecture === "arm") get.file = "windows-arm";
+      aimButtons();
+    }).catch(() => {});
+  }
 
   /* Releases. releases.json is written next to this page each time the site deploys, and
      the site deploys after every release, so it names the newest build without an edit.
@@ -112,20 +157,32 @@
     return (rel.body || "").split("\n").map((l) => l.trim()).filter((l) => /^[-*•] /.test(l))
       .map(cleanNote).filter(Boolean).slice(0, 4);
   };
-  const apkOf = (rel) => {
-    const assets = (rel.assets || []).filter((a) => !/-TV-/i.test(a.name));
-    return assets.find((a) => /universal\.apk$/.test(a.name)) || assets.find((a) => /\.apk$/.test(a.name));
+  // A release's files, by what each button offers. BeatBox Classic/legacy files are passed over.
+  const filesOf = (rel) => {
+    const find = (...tests) => {
+      for (const re of tests) {
+        const a = (rel.assets || []).find((f) => !/^BeatBox-Classic-/.test(f.name) && re.test(f.name));
+        if (a) return a;
+      }
+      return null;
+    };
+    const universal = find(/universal\.apk$/);
+    return {
+      arm64: find(/arm64-v8a\.apk$/) || universal,
+      universal,
+      tv: find(/-TV-.*\.apk$/i),
+      windows: find(/-win-x64\.exe$/, /-win\.exe$/),
+      "windows-arm": find(/-win-arm64\.exe$/, /-win-x64\.exe$/, /-win\.exe$/),
+    };
   };
-  const tvApkOf = (rel) => {
-    const assets = rel.assets || [];
-    return assets.find((a) => /-TV-.*\.apk$/i.test(a.name)) || null;
-  };
+  // The pill at the top: a few words for each release. One without a line here says "See what's new".
+  const PILL = { "v1.2.0": "Connect, audio tools and more" };
 
   function renderReleases(list, live) {
     const box = $("rel-list");
     box.textContent = "";
     list.slice(0, 1).forEach((rel, i) => {
-      const apk = apkOf(rel);
+      const apk = filesOf(rel).arm64;
       const url = apk && apk.browser_download_url;
       const notes = notesOf(rel);
       const when = new Date(rel.published_at);
@@ -137,49 +194,34 @@
         '<div class="ver"><b>' + esc(rel.tag_name) + (i === 0 ? '<span class="new">Latest</span>' : "") + "</b>" + (dated ? "<small>" + dated + "</small>" : "") + "</div>" +
         '<div class="notes"><h3>' + esc(rel.name || rel.tag_name) + "</h3>" +
         (notes.length ? "<ul>" + notes.map((n) => "<li>" + esc(n) + "</li>").join("") + "</ul>" : '<p class="muted">The full notes are on GitHub.</p>') + "</div>" +
-        '<div class="side">' + (url ? '<a class="btn" href="' + esc(url) + '">APK' + (apk.size ? ' <span class="sub">' + mb(apk.size) + "</span>" : "") + "</a>" : "") +
+        '<div class="side">' + (url ? '<a class="btn" href="' + esc(url) + '">Android APK' + (apk.size ? ' <span class="sub">' + mb(apk.size) + "</span>" : "") + "</a>" : "") +
         (rel.html_url ? '<a href="' + esc(rel.html_url) + '">Release notes</a>' : "") +
         (live && downloads ? '<span class="muted">' + downloads.toLocaleString("en-US") + " downloads</span>" : "") + "</div>";
       box.appendChild(row);
     });
 
     const rel = list[0];
-    const apk = apkOf(rel);
-    const url = apk && apk.browser_download_url;
-    const notes = notesOf(rel);
+    Object.assign(files, filesOf(rel));
     $("ver-badge").textContent = rel.tag_name;
-    if (notes.length) $("ver-note").textContent = notes[0];
-    // Download buttons point straight at the newest universal APK; without one, GitHub's latest page.
-    document.querySelectorAll("[data-latest-apk]").forEach((link) => { link.href = url || LATEST_PAGE; });
-    const tvApk = tvApkOf(rel);
-    document.querySelectorAll("[data-tv-apk]").forEach((link) => {
-      link.href = tvApk ? tvApk.browser_download_url : (url || LATEST_PAGE);
-      const sub = link.querySelector(".sub");
-      if (tvApk && tvApk.size && !sub) link.insertAdjacentHTML("beforeend", ' <span class="sub">' + mb(tvApk.size) + "</span>");
-      else if (tvApk && tvApk.size && sub) sub.textContent = mb(tvApk.size);
-    });
-    const size = $("dl-size");
-    size.hidden = !(url && apk.size);
-    if (url && apk.size) size.textContent = mb(apk.size);
+    $("ver-note").textContent = PILL[rel.tag_name] || "See what's new";
     const when = new Date(rel.published_at);
-    $("android-version").textContent = rel.tag_name + (isNaN(when) ? "" : ", released " + ago(rel.published_at)) +
-      (apk && apk.size ? " · universal APK, " + mb(apk.size) : "") + ".";
-    // Desktop buttons go straight to this release's files once it has them.
-    const file = (test) => (rel.assets || []).find((a) => test(a.name));
-    // The Electron app's installers; BeatBox Classic/legacy files are passed over.
-    const current = (re) => file((name) => !/^BeatBox-Classic-/.test(name) && re.test(name));
-    const desktop = { windows: current(/-win-x64\.exe$/) || current(/-win\.exe$/) };
-    document.querySelectorAll("[data-desktop]").forEach((link) => {
-      const a = desktop[link.dataset.desktop];
+    $("android-version").textContent = rel.tag_name + (isNaN(when) ? "" : ", released " + ago(rel.published_at)) + ".";
+    // Each button goes straight to its file, and says how big it is; without one, to the release's page.
+    document.querySelectorAll("[data-file]").forEach((link) => {
+      const a = files[link.dataset.file];
       link.href = a ? a.browser_download_url : (rel.html_url || LATEST_PAGE);
-      const sub = link.querySelector(".sub");
-      if (a && a.size && !sub) link.insertAdjacentHTML("beforeend", ' <span class="sub">' + mb(a.size) + "</span>");
-      else if (a && a.size && sub) sub.textContent = mb(a.size);
+      let sub = link.querySelector(".sub");
+      if (!sub) { sub = document.createElement("span"); sub.className = "sub"; link.append(" ", sub); }
+      sub.textContent = a && a.size ? mb(a.size) : "";
+      sub.hidden = !(a && a.size);
     });
+    aimButtons();
     $("rel-intro").textContent = "The newest of " + list.length + (list.length === 1 ? " published build" : " published builds") + ", straight from GitHub Releases.";
     $("rel-source").innerHTML = (live ? "Read live from GitHub." : "As of this site's last update, which follows every release.") +
       ' <a href="https://github.com/AyushNegi-ux/beatbox-app/releases">See every release on GitHub</a>';
   }
+
+  aimButtons();
 
   const published = (list) => (Array.isArray(list) ? list.filter((r) => !r.draft && !r.prerelease) : []);
   const getJson = (url, opts) => fetch(url, opts).then((r) => (r.ok ? r.json() : Promise.reject(r.status)));
