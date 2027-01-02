@@ -164,7 +164,7 @@ fun InviteCard(invite: Support.Invite, onDismiss: () -> Unit) {
     FloatingDialog(
         onDismissRequest = onDismiss,
         icon = { if (discord) Icon(com.beatbox.ui.settings.discordLogo, null) else Icon(ImageVector.vectorResource(AppIcons.Star), null) },
-        title = { Text(if (discord) "Come say hi on Discord" else "Made for music. Built together.") },
+        title = { Text(if (discord) "Come say hi on Telegram" else "Made for music. Built together.") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
@@ -179,7 +179,7 @@ fun InviteCard(invite: Support.Invite, onDismiss: () -> Unit) {
                     ) else androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(),
                 ) {
                     Icon(if (discord) com.beatbox.ui.settings.discordLogo else ImageVector.vectorResource(AppIcons.Star), null, Modifier.size(18.dp))
-                    Text(if (discord) "Join the Discord" else "Star on GitHub", Modifier.padding(start = 8.dp))
+                    Text(if (discord) "Join Telegram" else "Star on GitHub", Modifier.padding(start = 8.dp))
                 }
                 androidx.compose.material3.TextButton(onClick = { Support.answered(context, invite, never = true); onDismiss() }) {
                     Text("Don't show again")

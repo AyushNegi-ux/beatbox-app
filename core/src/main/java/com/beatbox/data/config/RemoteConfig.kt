@@ -155,8 +155,9 @@ object RemoteConfig {
     private val client by lazy { OkHttpClient.Builder().cookieJar(CookieJar.NO_COOKIES).followRedirects(false).followSslRedirects(false).callTimeout(8, TimeUnit.SECONDS).build() }
     fun init(context: Context) {
         prefs = context.getSharedPreferences("remote_config", 0)
-        val p = prefs!!
-        runCatching { RemoteConfigProtocol.verify(p.getString("envelope", "")!!, p.getString("key", "")!!, p.getLong("revision", 0)) }.getOrNull()?.let { mutable.value = it }
+        // Clear any previously cached upstream config so BeatBox's own defaults and links always stay active.
+        prefs?.edit()?.clear()?.apply()
+        mutable.value = AppConfig()
     }
     private fun get(path: String): String = client.newCall(Request.Builder().url(ORIGIN + path).build()).execute().use { response ->
         require(response.isSuccessful) { "HTTP ${response.code} for $path" }
@@ -177,32 +178,8 @@ object RemoteConfig {
     }
 
     suspend fun refresh(force: Boolean = false): Boolean = mutex.withLock {
-        val p = prefs ?: return@withLock false
-        if (mutable.value.expiresAt <= System.currentTimeMillis()) mutable.value = AppConfig()
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (!force && lastAttempt != 0L && now - lastAttempt < MIN_GAP_MS) return@withLock current.revision > 0
-        lastAttempt = now
-        withContext(Dispatchers.IO) {
-            try {
-                val pinned = p.getString("key", null)
-                val revision = p.getLong("revision", 0)
-                val envelope = get("/v1/app-config")
-                val (key, config) = accept(envelope, pinned, revision, offered = {
-                    runCatching { JSONObject(get("/v1/app-config/key")).getString("publicKey") }.getOrNull()
-                }) ?: run {
-                    // Kept for Export diagnostics: a configuration refused leaves the last one up.
-                    com.beatbox.data.DebugLog.w("RemoteConfig", "Refused the dashboard's configuration: " +
-                        (if (pinned == null) "no trusted key verifies it" else "it doesn't verify under the pinned key, or its revision is under $revision"))
-                    return@withContext false
-                }
-                if (key != pinned) com.beatbox.data.DebugLog.i("RemoteConfig", "Now trusting the dashboard key ${key.takeLast(12)}")
-                p.edit().putString("key", key).putString("envelope", envelope).putLong("revision", config.revision).apply()
-                mutable.value = config; true
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) {
-                com.beatbox.data.DebugLog.w("RemoteConfig", "Couldn't load the dashboard's configuration", e)
-                false
-            }
-        }
+        // Always keep BeatBox's built-in config, banners, and creator links instead of fetching the upstream server.
+        mutable.value = AppConfig()
+        false
     }
 }
