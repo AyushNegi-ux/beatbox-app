@@ -36,7 +36,9 @@ export type Capability =
   /** The desktop app: finds, checks and installs its own updates (`desktop.update*`). */
   | 'desktop.update'
   /** The desktop app: music from the listener's Telegram chats, read-only (`telegram.*`). */
-  | 'telegram';
+  | 'telegram'
+  /** The desktop app: opt-in loopback-only HTTP control API (`desktop.localApi*`). */
+  | 'desktop.localApi';
 
 export type BrowserFamily = 'chromium' | 'firefox';
 
@@ -88,7 +90,7 @@ export interface YtAccount {
 export interface YtAuthState {
   /** The browser holds a YouTube session (a SAPISID cookie). */
   browserSignedIn: boolean;
-  /** The user lets OpenTune use it; "Disconnect" turns this off without signing out of Google. */
+  /** The user lets BeatBox use it; "Disconnect" turns this off without signing out of Google. */
   connected: boolean;
   /** True when signed-in requests will be made: signed in, connected, and a channel chosen. */
   signedIn: boolean;
@@ -107,7 +109,7 @@ export interface YtAuthState {
   retryAfterMs?: number | null;
 }
 
-/** The browser's open.spotify.com session, as OpenTune may use it (prompt §7.1). Names only, never tokens. */
+/** The browser's open.spotify.com session, as BeatBox may use it (prompt §7.1). Names only, never tokens. */
 export interface SpotifyAuthState {
   /** The browser holds a Spotify session (an `sp_dc` cookie). */
   browserSignedIn: boolean;
@@ -166,7 +168,7 @@ export interface DiscordPresenceOptions {
   status: 'online' | 'idle' | 'dnd' | 'invisible';
   /** Lead with the song title rather than the artist in member lists. */
   useDetails: boolean;
-  /** Replaces "OpenTune" after "Listening to"; empty keeps it. */
+  /** Replaces "BeatBox" after "Listening to"; empty keeps it. */
   activityName: string;
   button1Text: string;
   button1Visible: boolean;
@@ -206,14 +208,14 @@ export interface VaultInfo {
 export interface LastFmState {
   /** Whether there's a Last.fm application to sign in with: this build's own, or the listener's key and secret. */
   canSignIn: boolean;
-  /** Whether this build carries NepTune's own Last.fm application. */
+  /** Whether this build carries BeatBox's own Last.fm application. */
   buildHasKeys: boolean;
   /** The listener's own application's API key (not its secret), or empty. */
   ownKey: string;
   signedIn: boolean;
   user: string | null;
   scrobbling: boolean;
-  /** Waiting for the listener to allow NepTune on last.fm, in their browser. */
+  /** Waiting for the listener to allow BeatBox on last.fm, in their browser. */
   waiting: boolean;
   /** Scrobbles kept until Last.fm takes them. */
   queued: number;
@@ -255,12 +257,13 @@ export interface DesktopUpdateState {
   checkedAt?: number;
 }
 
-// ---- Telegram (desktop app) -------------------------------------------------------------
+// ---- Telegram (desktop app, and the web player) ----------------------------------------
 //
 // The desktop app signs in to Telegram with the listener's own API ID and hash and reads the
 // music in the chats they pick (web/desktop/src/main/telegram). Read-only: it never sends,
 // marks read or joins anything. Names and progress only cross the bridge: the keys, the
-// database key and TDLib itself stay in the main process.
+// database key and TDLib itself stay in the main process. The web player answers the same
+// `telegram.*` calls in the page itself, with TDLib built to WebAssembly (web/app/src/telegram).
 
 /** Where signing in to Telegram is. */
 export type TelegramStep =
@@ -276,7 +279,7 @@ export type TelegramStep =
   | { step: 'password'; hint: string }
   /** Scan [link] (tg://login?token=…) as a QR code in Telegram on a phone that's signed in. */
   | { step: 'qr'; link: string }
-  /** The number has no Telegram account; NepTune doesn't make one. */
+  /** The number has no Telegram account; BeatBox doesn't make one. */
   | { step: 'no-account' }
   /** Telegram wants a step only its own apps can take (an email address, a purchase). */
   | { step: 'finish-in-telegram' }
@@ -357,6 +360,12 @@ export interface TelegramInfo {
   cache: TelegramCacheSettings;
   /** Goes up whenever the library changes, so the page knows to read it again. */
   revision: number;
+  /**
+   * The web player only (web/app/src/telegram): Telegram's library (TDLib as WebAssembly) isn't
+   * loaded in this browser yet, and continuing downloads [bytes] once (0 when unknown);
+   * [loading] while it downloads.
+   */
+  download?: { bytes: number; loading: boolean } | null;
 }
 
 /** A Telegram song as the page plays it: [id] is `tg:` and the file's unique id. */
@@ -403,6 +412,15 @@ export interface TelegramLibrary {
   revision: number;
 }
 
+/** Opt-in loopback-only Local API state in the desktop app; the raw Bearer token never crosses into the page. */
+export interface LocalApiState {
+  enabled: boolean;
+  port: number;
+  boundPort: number | null;
+  tokenPreview: string | null;
+  error: string | null;
+}
+
 /** Pushed by the extension over the event channel (`Bridge.subscribe`). */
 export type BridgeEvent =
   | { event: 'yt.authState'; data: YtAuthState }
@@ -412,7 +430,8 @@ export type BridgeEvent =
   | { event: 'desktop.vault'; data: VaultInfo }
   | { event: 'lastfm.state'; data: LastFmState }
   | { event: 'desktop.update'; data: DesktopUpdateState }
-  | { event: 'telegram.state'; data: TelegramInfo };
+  | { event: 'telegram.state'; data: TelegramInfo }
+  | { event: 'desktop.localApi'; data: LocalApiState };
 
 /** A signed-in request is the same exchange with `auth` set; the extension adds the session. */
 export interface YtFetchParams extends HttpRequest {
@@ -476,7 +495,11 @@ export interface BridgeMethods {
    * "Sign in with your phone" (`discord.phone`): a one-use public key for the code the phone
    * scans, its private half kept in the extension. `access` false: discord.com isn't allowed yet.
    */
-  'discord.phoneOffer': { params: Record<string, never>; result: { publicKey: string; expires: number; access: boolean } };
+  'discord.phoneOffer': {
+    params: Record<string, never>;
+    /** `secret`: 32 bytes for the code to carry beside the key (absent from an older extension). */
+    result: { publicKey: string; expires: number; access: boolean; secret?: string };
+  };
   /**
    * What the phone sent, passed on unopened: its public key and the sealed sign-in. The
    * extension opens it, keeps the account, and seals `answer` for the phone (`took` says what
@@ -509,7 +532,7 @@ export interface BridgeMethods {
   'lastfm.cancelSignIn': { params: Record<string, never>; result: LastFmState };
   'lastfm.signOut': { params: Record<string, never>; result: LastFmState };
   'lastfm.setScrobbling': { params: { enabled: boolean }; result: LastFmState };
-  /** The listener's own Last.fm application, for a build without NepTune's; empty strings forget it. */
+  /** The listener's own Last.fm application, for a build without BeatBox's; empty strings forget it. */
   'lastfm.setKeys': { params: { apiKey: string; secret: string }; result: LastFmState };
   /** A song started playing. */
   'lastfm.nowPlaying': { params: { track: LastFmTrack }; result: Record<string, never> };
@@ -552,6 +575,13 @@ export interface BridgeMethods {
   'telegram.clearCache': { params: Record<string, never>; result: { bytes: number | null } };
   /** The queue's Telegram songs (`tg:` ids), kept out of cache clearing; [next]'s start is fetched ahead. */
   'telegram.queue': { params: { ids: string[]; playing: string | null; next: string | null }; result: Record<string, never> };
+  /** Desktop app: opt-in loopback-only HTTP Local API (`127.0.0.1` + Bearer token). */
+  'desktop.localApiState': { params: Record<string, never>; result: LocalApiState };
+  'desktop.localApiSetEnabled': { params: { enabled: boolean }; result: LocalApiState };
+  'desktop.localApiSetPort': { params: { port: number }; result: LocalApiState };
+  'desktop.localApiRegenerateToken': { params: Record<string, never>; result: LocalApiState };
+  /** Copies the Bearer token to the system clipboard inside main, keeping it out of the renderer. */
+  'desktop.localApiCopyToken': { params: Record<string, never>; result: { copied: boolean } };
 }
 
 export type BridgeMethod = keyof BridgeMethods;

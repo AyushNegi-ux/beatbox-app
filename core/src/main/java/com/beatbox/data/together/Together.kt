@@ -13,11 +13,9 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /**
  * Listening together: one phone hosts a room and the others play what it
@@ -33,16 +31,42 @@ import kotlinx.serialization.json.put
  */
 object Together {
     const val KIND = 21420
+    /**
+     * The relays every pool connects to, the ones least likely to be out of reach first. It's only
+     * where a device starts: each one then ranks them by what it meets itself, wherever in the world
+     * it is (see RelayHealth), Connect's groups each in an order of their own so the traffic is spread, and where only some of them are needed (Connect's state, see
+     * ConnectSession.route) the devices pick the ones that suit them all.
+     *
+     * The order, as of December 2026, measured from 31 places in Europe, the Americas, Africa, Asia
+     * and Oceania: relay.primal.net and relay.snort.social took these events and answered in under a
+     * second from nearly all of them, and no antivirus flags them; offchain.pub took them from all
+     * but one (it turns away keys it doesn't trust now and then); nos.lol is up nearly always and
+     * flagged by none, but shares its address with nostr.mom, so antivirus software that blocks that
+     * one blocks it too; relay.damus.io is flagged as malicious by several antivirus vendors and bans
+     * an address that sends a lot; nostr.mom is flagged by a few; nostr-pub.wellorder.net answered from nowhere.
+     * A device connects to all of them, so older versions, which have the same ones, are heard and
+     * hear it.
+     *
+     * relay.nostr.net was the eighth until its operator asked for it to go and blocked Connect's
+     * events (issue 318). Don't add it back.
+     */
     val RELAYS = listOf(
         "wss://relay.primal.net",
         "wss://relay.snort.social",
-        "wss://relay.damus.io",
-        "wss://nos.lol",
-        "wss://nostr.mom",
-        "wss://relay.nostr.net",
-        "wss://nostr-pub.wellorder.net",
         "wss://offchain.pub",
+        "wss://nos.lol",
+        "wss://relay.damus.io",
+        "wss://nostr.mom",
+        "wss://nostr-pub.wellorder.net",
     )
+
+    /**
+     * The relays for Connect and pairing. offchain.pub stopped passing their messages on for free on
+     * 28 December 2026 (issue 318): it turns down a pool that asks for them alone, which would have it
+     * dropped for rooms too, and says nothing to one that also asks for stored events, which would go
+     * on counting it as heard. Rooms and sign-in are still free there.
+     */
+    val CONNECT_RELAYS = RELAYS - "wss://offchain.pub"
 
     enum class Phase { Connecting, FindingHost, Waiting, Live, LostHost, Ended }
 
@@ -85,6 +109,12 @@ object Together {
         val talking: List<String> = emptyList(),
     ) {
         val following get() = !hosting && phase == Phase.Live
+        /**
+         * A guest in a room that hasn't ended: following it, still joining, or
+         * out of touch and reconnecting. Songs picked go to the room, never
+         * quietly into this phone's own queue.
+         */
+        val guest get() = !hosting && phase != Phase.Ended
     }
 
     /** A playback control pressed on a guest's phone. */
@@ -114,6 +144,8 @@ object Together {
         prefs = context.getSharedPreferences("together", Context.MODE_PRIVATE)
         _picksPlayNow.value = prefs?.getBoolean("picks_play_now", false) ?: false
         _talkMuted.value = prefs?.getBoolean("talk_muted", false) ?: false
+        // Everyone answered, or the room gone: nobody to tell about any more.
+        main.launch { _room.map { it?.requests.isNullOrEmpty() }.distinctUntilChanged().collect { if (it) KnockNotice.clear(context) } }
     }
 
     /** Whether people who knock wait for approval in rooms this phone hosts. */
@@ -287,13 +319,9 @@ object Together {
         savedName = clean
         _room.value = Room(code, hosting, clean)
         val p = player ?: return
-        val filter = buildJsonObject {
-            put("kinds", JsonArray(listOf(JsonPrimitive(KIND))))
-            put("#t", JsonArray(listOf(JsonPrimitive(code.tag))))
-            put("since", System.currentTimeMillis() / 1000 - 10)
-        }
+        val filter = liveFilter(KIND, listOf(code.tag))
         val talk = TalkSink { id, _, cfg, frames, done -> if (!_talkMuted.value) voicePlayer?.talk(id, cfg, frames, done) }
-        session = RoomSession(code, clean, hosting, p, RelayPool(RELAYS, filter), _room, ::notice, main, askToJoin, talk).also { it.start() }
+        session = RoomSession(code, clean, hosting, p, RelayPool(RELAYS, filter), _room, ::notice, main, askToJoin, talk, knocked = { id, who -> knocked(code, id, who) }).also { it.start() }
     }
 
     fun leave() {
@@ -321,6 +349,20 @@ object Together {
      * nothing locally.
      */
     fun intercept(control: Control): Boolean = session?.intercept(control) ?: false
+
+    /**
+     * Someone waits to be let in, and hears nothing until they are. On screen it's a note with the
+     * answer on it; with the app behind another (the one the code was sent from, say) a notification.
+     */
+    private fun knocked(code: RoomCode, id: String, who: String) {
+        val text = com.beatbox.i18n.Tr.f("{0} wants to join", who)
+        val context = appContext
+        when {
+            com.beatbox.data.Pills.showing -> com.beatbox.data.Pills.withAction(text, com.beatbox.i18n.Tr.t("Let in"), com.beatbox.data.Pills.Kind.INFO) { approve(id) }
+            context == null -> notice(text)
+            !KnockNotice.show(context, code, text) -> com.beatbox.data.Pills.info(text, context)
+        }
+    }
 
     private fun notice(text: String) {
         _notices.tryEmit(text)

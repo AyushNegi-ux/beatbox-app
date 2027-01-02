@@ -129,6 +129,7 @@ import com.beatbox.ui.components.LocalHazeState
 import com.beatbox.ui.components.LocalSongMenu
 import com.beatbox.ui.components.MarqueeText
 import com.beatbox.ui.components.MenuRow
+import com.beatbox.ui.components.ResetSheetButton
 import com.beatbox.ui.components.SheetButton
 import com.beatbox.ui.components.SongMenuSheet
 import com.beatbox.ui.components.glass
@@ -152,13 +153,17 @@ import com.beatbox.ui.components.posterGlass
  * is on screen (MediaController extrapolates between updates, so this is
  * smooth), and a few times a second while paused, to catch seeks. With the
  * app off screen neither runs: no frames come, and the paused check waits.
+ *
+ * With [everyMs], only that often while playing too: for a line that creeps along with the
+ * song, which has no use for a reading, and the main thread woken for it, on every frame.
  */
 @Composable
-fun rememberPlaybackPosition(vm: PlayerViewModel): () -> Long {
+fun rememberPlaybackPosition(vm: PlayerViewModel, everyMs: () -> Long = { 0L }): () -> Long {
     val position = remember { mutableLongStateOf(vm.positionMs()) }
     LaunchedEffect(vm) {
         while (true) {
-            if (vm.isPlaying.value) withFrameMillis { } else { com.beatbox.playback.AppOnScreen.awaitShown(); delay(250) }
+            val every = if (vm.isPlaying.value) everyMs() else 250L
+            if (every <= 0L) withFrameMillis { } else { com.beatbox.playback.AppOnScreen.awaitShown(); delay(every) }
             // Through a quality switch, where the song is heard rather than the main player's stalled reading.
             position.longValue =
                 if (com.beatbox.data.connect.Connect.controlling.value != null) vm.positionMs()
@@ -217,6 +222,8 @@ class PlayerActions(
     val moveIndex: (Int, Int) -> Unit = { _, _ -> },
     val openTogether: () -> Unit = {},
     val openEqualizer: () -> Unit = {},
+    /** Audio Lab › Audio effects, where the remix controls live now. */
+    val openAudioEffects: () -> Unit = {},
     /** Settings › Your devices (Connect). */
     val openDevices: () -> Unit = {},
     /** Switches the playing song between its audio stream and its music video. */
@@ -233,9 +240,11 @@ fun PlayerScreen(
     onCollapse: () -> Unit,
     /** True while the player sits fully open, not being dragged down. */
     onCovering: (Boolean) -> Unit = {},
-    onTogether: () -> Unit = {},
-    onEqualizer: () -> Unit = {},
-    onDevices: () -> Unit = {},
+    // Where its buttons lead: no defaults, so one left unconnected is not a button that does nothing.
+    onTogether: () -> Unit,
+    onEqualizer: () -> Unit,
+    onAudioEffects: () -> Unit,
+    onDevices: () -> Unit,
     /** Docked beside the page on a large screen; see [PlayerLayout]. */
     docked: Boolean = false,
 ) {
@@ -288,6 +297,7 @@ fun PlayerScreen(
             moveIndex = vm::moveQueueItem,
             openTogether = onTogether,
             openEqualizer = onEqualizer,
+            openAudioEffects = onAudioEffects,
             openDevices = onDevices,
             setVideoMode = vm::setVideoMode,
             pictureInPicture = if (pipAllowed && pipHost != null) ({ pipHost.enterPictureInPicture(); Unit }) else null,
@@ -314,8 +324,10 @@ fun PlayerScreen(
     // The cover stays in the video's box until a frame of the picture is drawn: waited for
     // afresh each time the video is turned on or another song's comes (and left waiting
     // while it's off, so turning it on never shows an old frame). The view's own frames and
-    // the player's word that it rendered its first both count.
-    LaunchedEffect(videoOutput, videoMode, shown.videoId) { videoOutput.arm() }
+    // the player's word that it rendered its first both count. Armed while composing, not in an
+    // effect: an effect runs after the frame, by when the first picture may already be drawn,
+    // and arming then would leave the cover up over a playing video.
+    remember(videoOutput, videoMode, shown.videoId) { videoOutput.arm(); true }
     LaunchedEffect(videoOutput, vm.player) {
         vm.player.firstFrames.drop(1).collect { videoOutput.frameShown() }
     }
@@ -455,7 +467,6 @@ fun PlayerLayout(
         if (flight.toSmall) flight.progress else 1f - flight.progress
     } else listsShown.value
 
-    var showRemix by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
     var showCast by remember { mutableStateOf(false) }
     var showOutput by remember { mutableStateOf(false) }
@@ -521,7 +532,7 @@ fun PlayerLayout(
     // closing (the "…" menu) and every touch (the tap that opens it) composed this whole
     // player again, in the very frame the sheet began to move; see SheetSlot.
     val sheetOpen: () -> Boolean = {
-        showMenu || showRemix || showSpeed || showSleep || showCast || showOffset || showLyricsSource || songSheet != SongSheetOpen.CLOSED || showCredits || showSignal
+        showMenu || showSpeed || showSleep || showCast || showOffset || showLyricsSource || songSheet != SongSheetOpen.CLOSED || showCredits || showSignal
     }
     // The view the countdown was started on: moving from the Canvas to the lyrics brings the
     // controls back, and they go again from there after their own few seconds.
@@ -975,7 +986,7 @@ fun PlayerLayout(
                         if (!state.ui.hideSongStatus) SongStatus(state.source)
                     } else {
                         AssistChip(
-                            onClick = { showRemix = true },
+                            onClick = { actions.openAudioEffects() },
                             label = { Text(RemixPreset.matching(sound)?.label ?: "Custom remix") },
                             leadingIcon = {
                                 Icon(
@@ -1353,6 +1364,7 @@ fun PlayerLayout(
                                         upNext = state.upNext,
                                         isPlaying = state.isPlaying,
                                         shuffle = state.shuffle,
+                                        repeatMode = state.repeatMode,
                                         smartShuffle = state.shuffleMode == com.beatbox.playback.ShuffleMode.SMART,
                                         shuffled = state.shuffleMode == com.beatbox.playback.ShuffleMode.ON && !state.shuffle,
                                         onPlayIndex = actions.playIndex,
@@ -1913,8 +1925,10 @@ fun PlayerLayout(
                                                     // drawing every frame; they stay on their line, so coming in needs no scroll.
                                                     // One clock that asks whether they're parked: handing over a different one
                                                     // as they came out rebuilt the whole lyrics on the opening's first frame.
+                                                    // Under the queue they are as far out of sight.
+                                                    val underQueue by remember { androidx.compose.runtime.derivedStateOf { toQueue.value == 1f } }
                                                     val parkedNow by androidx.compose.runtime.rememberUpdatedState(
-                                                        hidden
+                                                        hidden || (list == Pane.QUEUE && underQueue)
                                                     )
                                                     val lyricsClock = remember(lyricsPosition) {
                                                         { if (parkedNow) lyricsPosition() / HIDDEN_LYRICS_STEP_MS * HIDDEN_LYRICS_STEP_MS else lyricsPosition() }
@@ -1940,6 +1954,7 @@ fun PlayerLayout(
                                                         shareMotion = state.coverVideo,
                                                         shareOffsetMs = offsetMs,
                                                         onSyncLine = syncLine,
+                                                        parked = { parkedNow },
                                                         playing = lyricsPlaying,
                                                         seeks = lyricsSeeks,
                                                         controlsVisible = !controlsHidden,
@@ -1957,6 +1972,7 @@ fun PlayerLayout(
                                                         upNext = state.upNext,
                                                         isPlaying = state.isPlaying,
                                                         shuffle = state.shuffle,
+                                                        repeatMode = state.repeatMode,
                                                         smartShuffle = state.shuffleMode == com.beatbox.playback.ShuffleMode.SMART,
                                                         shuffled = state.shuffleMode == com.beatbox.playback.ShuffleMode.ON && !state.shuffle,
                                                         onPlayIndex = actions.playIndex,
@@ -2508,12 +2524,13 @@ fun PlayerLayout(
                             // its buttons changed colour as they flew.
                             // The same glass as the buttons at rest, bending the player's own backdrop: given
                             // the page's instead, the star and more buttons showed the app's accent as they flew.
-                            bigTitle?.let { title -> CompositionLocalProvider(
+                            // So does the Song | Video switch, a flat pill for the length of the flight without it.
+                            CompositionLocalProvider(
                                 LocalContentColor provides MaterialTheme.colorScheme.onSurface,
                                 LocalBackdrop provides backdrop,
                                 LocalHazeState provides null,
                             ) {
-                                TitleFlight(
+                                bigTitle?.let { title -> TitleFlight(
                                     current, isLiked, title,
                                     big = if (flight.toSmall || !flying) from else to,
                                     small = if (flight.toSmall || !flying) to else from,
@@ -2521,30 +2538,40 @@ fun PlayerLayout(
                                     origin = origin,
                                     onLike = { LibraryStore.setLiked(current, !isLiked) },
                                     onMore = { showMenu = true },
-                                )
-                            } }
-                            // The Song | Video switch belongs to the cover page and fades out
-                            // with it, but the flying cover's dissolve must not cross it on the
-                            // way: like the title, it is drawn again here, over the flight, at
-                            // the place it holds at rest, on the cover page's own fade. (The
-                            // grab pill below is drawn over everything still.)
-                            if (flying && !landscape && state.videoAvailable) toggleHome?.let { home ->
-                                Box(
-                                    Modifier
-                                        .layout { measurable, _ ->
-                                            val placeable = measurable.measure(androidx.compose.ui.unit.Constraints())
-                                            layout(placeable.width, placeable.height) {
-                                                placeable.place(
-                                                    (home.left - origin.x).toInt(),
-                                                    (home.top - origin.y).toInt(),
-                                                )
+                                ) }
+                                // The Song | Video switch belongs to the cover page and fades out
+                                // with it, but the flying cover's dissolve must not cross it on the
+                                // way: like the title, it is drawn again here, over the flight, at
+                                // the place it holds at rest, on the cover page's own fade, and only
+                                // while the title is clear of it: that passes through its place on the
+                                // way. (The grab pill below is drawn over everything still.)
+                                if (flying && !landscape && state.videoAvailable) toggleHome?.let { home ->
+                                    val sideGap = with(LocalDensity.current) { TITLE_SIDE_GAP.toPx() }
+                                    val title = bigTitle
+                                    val big = if (flight.toSmall) from else to
+                                    val small = if (flight.toSmall) to else from
+                                    Box(
+                                        Modifier
+                                            .layout { measurable, _ ->
+                                                val placeable = measurable.measure(androidx.compose.ui.unit.Constraints())
+                                                layout(placeable.width, placeable.height) {
+                                                    placeable.place(
+                                                        (home.left - origin.x).toInt(),
+                                                        (home.top - origin.y).toInt(),
+                                                    )
+                                                }
                                             }
-                                        }
-                                        .graphicsLayer {
-                                            alpha = (1f - paneProgress() * 1.6f).coerceIn(0f, 1f)
-                                        },
-                                ) {
-                                    SongVideoToggle(state.videoMode, actions.setVideoMode, isEpisode = isEpisode)
+                                            .graphicsLayer {
+                                                val p = paneProgress()
+                                                val page = (1f - p * 1.6f).coerceIn(0f, 1f)
+                                                alpha = if (title == null) page else minOf(
+                                                    page,
+                                                    clearOfTitle(title, home, titleTopUnderCover(title, big, small, sideGap, p.coerceIn(0f, 1f)))
+                                                )
+                                            },
+                                    ) {
+                                        SongVideoToggle(state.videoMode, actions.setVideoMode, isEpisode = isEpisode)
+                                    }
                                 }
                             }
                         }
@@ -2642,7 +2669,6 @@ fun PlayerLayout(
                         .background(Color.Black)
                 )
             }
-            if (showRemix) RemixSheet(onDismiss = { showRemix = false })
             if (showSpeed) PlaybackSpeedSheet(onDismiss = { showSpeed = false })
             if (showOutput) com.beatbox.ui.cast.AudioOutputSheet(
                 onDismiss = { showOutput = false },
@@ -2745,9 +2771,9 @@ fun PlayerLayout(
                             if (sound.speed != 1f) "Playback speed (%.2f×)".format(sound.speed) else "Playback speed"
                         ) { close(); showSpeed = true }
                         MenuRow(
-                            ImageVector.vectorResource(AppIcons.GraphicEq),
-                            "Remix"
-                        ) { close(); showRemix = true }
+                            ImageVector.vectorResource(AppIcons.AutoAwesome),
+                            "Audio effects"
+                        ) { close(); actions.openAudioEffects() }
                     },
                     end = { close ->
                         MenuRow(ImageVector.vectorResource(AppIcons.BugReport), "Copy log") {
@@ -2868,9 +2894,10 @@ private fun LyricsOffsetDialog(videoId: String, autoMs: Long, onDismiss: () -> U
         },
         confirmButton = { SheetButton("Done", onClick = onDismiss, closes = true) },
         dismissButton = {
-            SheetButton(
-                "Reset",
-                onClick = { AppSettings.setLyricsOffset(videoId, 0) })
+            ResetSheetButton(
+                changed = ms != 0L,
+                onReset = { AppSettings.setLyricsOffset(videoId, 0) },
+            )
         },
     )
 }
@@ -3012,6 +3039,30 @@ private fun TitleRow(
     }
 }
 
+/** Between the header's cover and the title beside it. */
+private val TITLE_SIDE_GAP = 14.dp
+
+/** Where the top of the title row is as it hangs under the cover, [q] of the way from [big] to [small]. */
+internal fun titleTopUnderCover(
+    title: androidx.compose.ui.geometry.Rect, big: androidx.compose.ui.geometry.Rect,
+    small: androidx.compose.ui.geometry.Rect, sideGap: Float, q: Float,
+): Float {
+    val under = title.top - big.bottom
+    // An edge-to-edge cover runs on behind the title; shrinking, the title soon
+    // clears it rather than staying tucked under its foot.
+    val gap = under + (maxOf(under, sideGap) - under) * (q * 3f).coerceAtMost(1f)
+    return big.bottom + (small.bottom - big.bottom) * q + gap
+}
+
+/**
+ * How much the Song | Video switch at [switch] shows with the title's top at [top]: nothing until
+ * that is below it, all of it once the title is at [title], its place at rest.
+ */
+internal fun clearOfTitle(title: androidx.compose.ui.geometry.Rect, switch: androidx.compose.ui.geometry.Rect, top: Float): Float {
+    val room = title.top - switch.bottom
+    return if (room <= 0f) 1f else ((top - switch.bottom) / room).coerceIn(0f, 1f)
+}
+
 /**
  * The title row travelling with the cover between [big] and [small] (root bounds), [q]
  * being how far toward the small one. It hangs under the cover as it shrinks, then
@@ -3024,8 +3075,7 @@ internal fun TitleFlight(
     q: () -> Float, origin: androidx.compose.ui.geometry.Offset,
     onLike: () -> Unit, onMore: () -> Unit,
 ) {
-    val sideGap = with(LocalDensity.current) { 14.dp.toPx() }
-    val under = bigTitle.top - big.bottom
+    val sideGap = with(LocalDensity.current) { TITLE_SIDE_GAP.toPx() }
 
     // How far round to the cover's side: none for the first half, eased in over the rest.
     fun side(q: Float) = ((q - 0.5f) / 0.5f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
@@ -3043,10 +3093,7 @@ internal fun TitleFlight(
             val placeable =
                 measurable.measure(androidx.compose.ui.unit.Constraints.fixedWidth(width.toInt()))
             val x = lerp(lerp(bigTitle.left, small.left, k), right + sideGap, s)
-            // An edge-to-edge cover runs on behind the title; shrinking, the title soon
-            // clears it rather than staying tucked under its foot.
-            val gap = lerp(under, maxOf(under, sideGap), (k * 3f).coerceAtMost(1f))
-            val y = lerp(bottom + gap, (top + bottom) / 2f - placeable.height / 2f, s)
+            val y = lerp(titleTopUnderCover(bigTitle, big, small, sideGap, k), (top + bottom) / 2f - placeable.height / 2f, s)
             layout(placeable.width, placeable.height) {
                 placeable.place((x - origin.x).toInt(), (y - origin.y).toInt())
             }
@@ -3319,7 +3366,8 @@ fun MiniPlayerBar(
     val hasNext by vm.hasNext.collectAsState()
     val hasPrevious by vm.hasPrevious.collectAsState()
     val duration by vm.durationMs.collectAsState()
-    val position = rememberPlaybackPosition(vm)
+    // As often as the ring round the button has a step to take; soon enough after a seek, too.
+    val position = rememberPlaybackPosition(vm) { (vm.durationMs.value / RING_STEPS).coerceIn(100L, 250L) }
     val haptics = com.beatbox.ui.components.rememberHaptics()
     val remote by com.beatbox.data.connect.Connect.controlling.collectAsState()
     remote?.let { device -> RemoteMiniPlayer(device, onExpand, modifier, inline, replica); return }
@@ -3391,34 +3439,33 @@ private fun RemoteMiniPlayer(
     )
 }
 
+/**
+ * What [TogetherPill] says. A guest who isn't in yet, or lost the host, is told so: "Listening
+ * together" there read as being in, with nothing playing along.
+ */
+internal fun roomPillText(room: Together.Room): String {
+    val tr = com.beatbox.i18n.Tr
+    return when {
+        room.hosting && room.requests.size == 1 -> tr.f("{0} wants to join", room.requests[0].name)
+        room.hosting && room.requests.size > 1 -> tr.t("Asking to join") + " · ${room.requests.size}"
+        room.hosting && room.phase == Together.Phase.Connecting -> tr.t("Connecting…")
+        room.hosting -> tr.f("Your room · {0} listening", room.members.size)
+        room.phase == Together.Phase.Connecting -> tr.t("Connecting…")
+        room.phase == Together.Phase.FindingHost -> tr.t("Looking for the host…")
+        room.phase == Together.Phase.Waiting -> tr.t("Waiting to be let in…")
+        room.phase == Together.Phase.LostHost -> tr.t("Lost touch with the host")
+        room.phase == Together.Phase.Ended -> tr.t("The room has ended")
+        room.holding -> tr.f("Paused for you · {0}", room.hostName ?: tr.t("room"))
+        else -> tr.f("With {0} · {1} listening", room.hostName ?: tr.t("the host"), room.members.size)
+    }
+}
+
 /** Shown where "Playing from" goes while in a room: whose room, and how many are in. */
 @Composable
 private fun TogetherPill(room: Together.Room, onClick: () -> Unit) {
     AssistChip(
         onClick = onClick,
-        label = {
-            Text(
-                when {
-                    room.hosting -> com.beatbox.i18n.Tr.f(
-                        "Your room · {0} listening",
-                        room.members.size
-                    )
-
-                    room.holding -> com.beatbox.i18n.Tr.f(
-                        "Paused for you · {0}",
-                        room.hostName ?: com.beatbox.i18n.Tr.t("room")
-                    )
-
-                    room.phase == Together.Phase.Live -> com.beatbox.i18n.Tr.f(
-                        "With {0} · {1} listening",
-                        room.hostName ?: com.beatbox.i18n.Tr.t("the host"),
-                        room.members.size
-                    )
-
-                    else -> "Listening together"
-                },
-            )
-        },
+        label = { Text(roomPillText(room)) },
         leadingIcon = {
             Icon(
                 ImageVector.vectorResource(AppIcons.Groups),

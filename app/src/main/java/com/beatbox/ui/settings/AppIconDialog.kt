@@ -40,6 +40,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import com.beatbox.ui.theme.AppIcons
 
+/** Where the manifest's launcher entries are: under the code's package, which a build with another application id keeps. */
+internal const val ICON_PACKAGE = "com.beatbox.icon"
+
 internal enum class AppIcon(
     val title: String,
     val resource: Int,
@@ -53,31 +56,17 @@ internal enum class AppIcon(
     Ocean("Ocean", R.mipmap.ic_launcher_ocean),
     Aurora("Aurora", R.mipmap.ic_launcher_aurora),
     Gold("Gold", R.mipmap.ic_launcher_gold),
-    Neon("Neon", R.mipmap.ic_launcher_neon);
+    Neon("Neon", R.mipmap.ic_launcher_neon),
+    // The two Classic turns into through the year ([SeasonalIcon]); either can be kept all year too.
+    Snow("Snow", R.mipmap.ic_launcher_snow),
+    Fire("Fire", R.mipmap.ic_launcher_fire);
 
-    fun component(context: Context): ComponentName = resolveIconComponent(context, name)
+    fun component(context: Context) = ComponentName(context, "$ICON_PACKAGE.$name")
     companion object {
         fun selected(context: Context): AppIcon = entries.firstOrNull {
-            runCatching {
-                context.packageManager.getComponentEnabledSetting(it.component(context)) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            }.getOrDefault(false)
+            context.packageManager.getComponentEnabledSetting(it.component(context)) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
         } ?: Classic
     }
-}
-
-/**
- * Resolves the manifest activity-alias [ComponentName] even when `applicationId` differs
- * from the manifest `namespace` (AGP expands leading `.icon.*` under `com.beatbox`).
- */
-private fun resolveIconComponent(context: Context, name: String): ComponentName {
-    val pm = context.packageManager
-    val candidates = listOf(
-        ComponentName(context, "com.beatbox.icon.$name"),
-        ComponentName(context, "${context.packageName}.icon.$name"),
-    )
-    return candidates.firstOrNull { cn ->
-        runCatching { pm.getActivityInfo(cn, PackageManager.MATCH_DISABLED_COMPONENTS) }.isSuccess
-    } ?: candidates.first()
 }
 
 /**
@@ -86,7 +75,7 @@ private fun resolveIconComponent(context: Context, name: String): ComponentName 
  */
 internal val RETIRED_ICONS = listOf("Kitty", "Chef", "Ember", "Sleepy", "Bunny", "Skull")
 
-private fun retiredComponent(context: Context, name: String) = resolveIconComponent(context, name)
+private fun retiredComponent(context: Context, name: String) = ComponentName(context, "$ICON_PACKAGE.$name")
 
 /** At start: a phone still on a retired icon moves to Classic. */
 internal fun retireAppIcons(context: Context) {
@@ -100,14 +89,9 @@ internal fun retireAppIcons(context: Context) {
 /** Enable the new alias first. MainActivity itself is never disabled or restarted. */
 internal fun selectAppIcon(context: Context, choice: AppIcon) {
     val pm = context.packageManager
-    val target = choice.component(context)
-    pm.setComponentEnabledSetting(target, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+    pm.setComponentEnabledSetting(choice.component(context), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
     (AppIcon.entries.filter { it != choice }.map { it.component(context) } + RETIRED_ICONS.map { retiredComponent(context, it) }).forEach {
-        if (it != target) {
-            runCatching {
-                pm.setComponentEnabledSetting(it, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
-            }
-        }
+        pm.setComponentEnabledSetting(it, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
     }
     // The icon's shortcuts belong to the launcher entry: they move to the new one.
     com.beatbox.ui.LauncherShortcuts.update(context, force = true)
@@ -140,7 +124,11 @@ internal fun AppIconDialog(onDismiss: () -> Unit) {
                         Column(
                             Modifier.weight(1f).clip(AppShapes.large).semantics { this.selected = chosen }
                                 .clickable(role = Role.RadioButton) {
-                                    runCatching { selectAppIcon(context, icon) }.onSuccess { selected = icon; error = null }
+                                    runCatching { selectAppIcon(context, icon) }.onSuccess {
+                                        selected = icon; error = null
+                                        // Picked by hand, it stays whatever the season.
+                                        com.beatbox.data.settings.AppSettings.updateUi { it.copy(seasonalIcon = false) }
+                                    }
                                         .onFailure { error = "Couldn't change the launcher icon. Try again." }
                                 }
                                 .padding(vertical = 8.dp),

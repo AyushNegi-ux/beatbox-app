@@ -43,6 +43,9 @@ import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -72,6 +75,14 @@ abstract class LibraryFacesStage {
     private val savedProxy = proxyKeys.associateWith { System.getProperty(it) }
     private val savedReader = com.beatbox.ui.theme.seedReader
 
+    /**
+     * Held for the test, so the page can't start checking YouTube Music. The check reports from its
+     * own thread, and here (not on a phone) that thread then told the page of the change while the
+     * page was reading: now and then Compose itself threw.
+     */
+    private val syncLock = com.beatbox.data.library.YtmSync::class.java.getDeclaredField("running")
+        .apply { isAccessible = true }.get(com.beatbox.data.library.YtmSync) as Mutex
+
     /** The warm brown the stand-in reads from every cover. */
     protected val coverSeed = Color(0xFF9A5B34)
 
@@ -79,6 +90,7 @@ abstract class LibraryFacesStage {
         val context = ApplicationProvider.getApplicationContext<android.app.Application>()
         System.setProperty("https.proxyHost", "127.0.0.1"); System.setProperty("https.proxyPort", "9")
         System.setProperty("http.proxyHost", "127.0.0.1"); System.setProperty("http.proxyPort", "9")
+        runBlocking { withTimeout(30_000) { syncLock.lock(this@LibraryFacesStage) } }
         AppSettings.init(context)
         LibraryStore.init(context)
         LibraryCache.init(context)
@@ -107,6 +119,7 @@ abstract class LibraryFacesStage {
         savedProxy.forEach { (k, v) -> if (v == null) System.clearProperty(k) else System.setProperty(k, v) }
         while (AccountStore.signedIn.value) AccountStore.signOut()
         LibraryWashMemory.forget()
+        if (syncLock.holdsLock(this)) syncLock.unlock(this)
     }
 
     protected fun showLibrary() {
@@ -276,6 +289,24 @@ class LibrarySwitchTest : LibraryFacesStage() {
         tap(Offset(width * 0.5f, height * 0.6f))
         frames(200)
         assertOnAFace("tap during a swipe's settle")
+    }
+
+    /** A touch on the switch while it scrolls to the face's pill stops it; it still ends with that pill in sight. */
+    @Test fun aTouchOnTheMovingSwitchLeavesTheSelectedPillInSight() {
+        seedGate.complete(Unit)
+        showLibrary()
+        compose.mainClock.autoAdvance = false
+        for (gap in 0..14) {
+            // From the last face back to the first, the switch's row following from its end.
+            repeat(4) { drag(Offset(width * 0.8f, height * 0.6f), Offset(-width * 0.6f, 0f), steps = 5); frames(60) }
+            repeat(3) { drag(Offset(width * 0.2f, height * 0.6f), Offset(width * 0.6f, 0f), steps = 5); frames(if (it < 2) 60 else gap) }
+            root().performTouchInput { down(Offset(dp(60f), dp(32f))) }
+            frames(3)
+            root().performTouchInput { up() }
+            frames(200)
+            assertOnAFace("the switch touched $gap frames after a swipe")
+            repeat(2) { drag(Offset(width * 0.2f, height * 0.6f), Offset(width * 0.6f, 0f), steps = 5); frames(60) }
+        }
     }
 
     /** Swipes, drags, taps and switch taps at awkward moments: the faces always come to rest on one. */

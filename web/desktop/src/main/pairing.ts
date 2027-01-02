@@ -3,7 +3,7 @@ import { createServer, isIPv4, isIPv6, type Server, type Socket } from 'node:net
 import { networkInterfaces } from 'node:os';
 
 /**
- * "Sign in with your phone": the receiving end of NepTune's local-network pairing, as the TV
+ * "Sign in with your phone": the receiving end of BeatBox's local-network pairing, as the TV
  * and the Compose desktop app have it (core/.../account/SessionPairing.kt and Lan.kt). The
  * phone scans a code holding this computer's address, a port and a one-use key; it connects
  * over the home network and sends its YouTube Music session sealed with that key. Nothing

@@ -51,7 +51,7 @@ import com.beatbox.ui.theme.Text
 
 /** The project's two front doors, as the remote config names them when they're opened. */
 internal object CommunityLinks {
-    /** OpenTune on GitHub, read when opened so a link changed from the dashboard is followed. */
+    /** BeatBox on GitHub, read when opened so a link changed from the dashboard is followed. */
     val github: String get() = Support.REPO
     val discord: String get() = Support.DISCORD
 
@@ -72,7 +72,7 @@ internal object CommunityLinks {
 }
 
 /**
- * The last step: an invitation to star OpenTune on GitHub and to join its Discord.
+ * The last step: an invitation to star BeatBox on GitHub and to join its Discord.
  * Each only opens the link; nothing is done on anyone's account, and both are optional.
  */
 @Composable
@@ -83,7 +83,7 @@ internal fun CommunityStep(reduceMotion: Boolean) {
         Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
             StepTitle(
                 "Made together",
-                "BeatBox is free and open source, built by Ayush Negi. This step is completely optional.",
+                "BeatBox is free and open source, and it grows with the people who listen on it. Both of these are optional.",
             )
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 CommunityCard(
@@ -93,6 +93,16 @@ internal fun CommunityStep(reduceMotion: Boolean) {
                     title = "Star BeatBox on GitHub",
                     line = "A star helps more listeners find the app. It opens GitHub, where you can star it if you like.",
                     url = { CommunityLinks.github },
+                    reduceMotion = reduceMotion,
+                    context = context,
+                )
+                CommunityCard(
+                    logo = discordLogo,
+                    accent = DISCORD_BLURPLE,
+                    onAccent = Color.White,
+                    title = "Join the Discord",
+                    line = "Talk to other listeners, report bugs and hear about new features first.",
+                    url = { CommunityLinks.discord },
                     reduceMotion = reduceMotion,
                     context = context,
                 )

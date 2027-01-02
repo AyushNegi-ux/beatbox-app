@@ -5,13 +5,13 @@
  * the report by name. Light first, then dark under prefers-color-scheme.
  *
  * Apple serves higher-contrast text alphas and a deeper key colour to browsers
- * without the system SF font. OpenTune renders DM Sans everywhere, so those
+ * without the system SF font. BeatBox renders Outfit everywhere, so those
  * variants are the ones used here (report §9).
  */
 
 :root {
   /* ---- Type ------------------------------------------------------------ */
-  --font-family: 'DM Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-family: 'Outfit', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 
   /* font: <weight> <size>/<line-height> (report §10) */
   --header-emphasized: 700 34px / 40px var(--font-family);
@@ -157,7 +157,7 @@
    The page, the player pill and the scroll edge take their left edge from this width. It changes
    in one step: easing it here re-laid out the whole page on every frame of the fold, and restyled
    every element (they all inherit it), which made the movement stutter. The sidebar eases its own
-   width (opentune.css) and the page and pill slide into place on the compositor (Sidebar.tsx). */
+   width (beatbox.css) and the page and pill slide into place on the compositor (Sidebar.tsx). */
 @property --web-navigation-width {
   syntax: '<length>';
   inherits: true;

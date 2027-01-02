@@ -13,8 +13,10 @@ import { DesktopCard } from '@/desktop/DesktopCard';
 import { isDesktop } from '@/desktop/desktop';
 import { useLastFm } from '@/desktop/lastfm';
 import { LastFmDetails, lastFmFooter, LastFmIntegration } from '@/desktop/LastFmSettings';
+import { LocalApiSection } from '@/desktop/LocalApiSettings';
 import { telegramText, useHasTelegram, useTelegram } from '@/desktop/telegram';
 import { DesktopUpdateSection } from '@/desktop/UpdateSettings';
+import { TrayPopupSetting } from '@/desktop/TrayPopupSetting';
 import { useRemoteConfig } from '@/config/remote';
 import { useAddons } from '@/addons/client';
 import { useDiscord } from '@/extension/useDiscord';
@@ -302,6 +304,7 @@ export default function SettingsPage() {
                 checked={normalize}
                 onChange={setNormalize}
               />
+              {isDesktop && <TrayPopupSetting />}
             </section>
           </Section>
 
@@ -344,7 +347,7 @@ export default function SettingsPage() {
               </div>
               {/* The desktop app has no extension. */}
               <LinkRow to="/settings/discord" icon={<Glyph Icon={SiDiscord} color="#5865f2" />} title="Discord" value={discordText} />
-              {isDesktop && <TelegramRow />}
+              <TelegramRow />
               {!isDesktop && (
                 <LinkRow
                   to="/extension"
@@ -355,6 +358,7 @@ export default function SettingsPage() {
               )}
             </section>
             {isDesktop && <LastFmSection />}
+            {isDesktop && <LocalApiSection />}
             <section className={`${settingsUi.group} mt-3 empty:hidden`}>
               <Toggle
                 label="Share listening activity to YouTube"

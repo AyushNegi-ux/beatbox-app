@@ -30,7 +30,7 @@ class ConnectGroup(val secret: ByteArray) {
     val encoded: String get() = Base64.getUrlEncoder().withoutPadding().encodeToString(secret)
 
     /** Links that add a device to the group. The secret is in the fragment, which never reaches a server. */
-    val appLink: String get() = "beatbox://connect/#$encoded"
+    val appLink: String get() = "opentune://connect/#$encoded"
     val webLink: String get() = "$WEB_PLAYER#/settings/devices?join=$encoded"
 
     override fun equals(other: Any?) = other is ConnectGroup && other.secret.contentEquals(secret)
@@ -49,7 +49,6 @@ class ConnectGroup(val secret: ByteArray) {
         fun parse(text: String?): ConnectGroup? {
             val value = text?.trim() ?: return null
             val raw = when {
-                value.startsWith("beatbox://connect/#") -> value.removePrefix("beatbox://connect/#")
                 value.startsWith("opentune://connect/#") -> value.removePrefix("opentune://connect/#")
                 value.startsWith(WEB_PLAYER) -> WEB_SECRET.find(value)?.groupValues?.get(1).orEmpty()
                 "://" in value -> return null

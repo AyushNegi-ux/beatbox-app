@@ -45,6 +45,10 @@ class OpeningRevealScreenshotTest {
 
     @Test fun gold() = icon(com.beatbox.ui.settings.AppIcon.Gold)
 
+    @Test fun snow() = icon(com.beatbox.ui.settings.AppIcon.Snow)
+
+    @Test fun fire() = icon(com.beatbox.ui.settings.AppIcon.Fire)
+
     private fun icon(icon: com.beatbox.ui.settings.AppIcon) = play(icon, "opening/${icon.name.lowercase()}", listOf(300L, 900, 1100, 1300, 1700, 2000, 2300))
 
     private fun play(icon: com.beatbox.ui.settings.AppIcon, folder: String, frames: List<Long>) {

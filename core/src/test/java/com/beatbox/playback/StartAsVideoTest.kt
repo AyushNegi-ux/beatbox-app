@@ -31,11 +31,4 @@ class StartAsVideoTest {
         ShadowSystemClock.advanceBy(Duration.ofSeconds(20))
         assertNull(PlaybackRequests.takeStartAsVideo("a"))
     }
-
-    @Test fun pendingVideoSwitchTracksSongInFlight() {
-        PlaybackRequests.videoSwitchPendingId = "a"
-        assertEquals("a", PlaybackRequests.videoSwitchPendingId)
-        PlaybackRequests.videoSwitchPendingId = null
-        assertNull(PlaybackRequests.videoSwitchPendingId)
-    }
 }

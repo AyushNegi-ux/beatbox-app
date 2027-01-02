@@ -131,6 +131,9 @@ class SongActions(
     val playAll: (List<Song>, Int, Boolean, String?) -> Unit,
     val playNext: (Song) -> Unit,
     val addToQueue: (Song) -> Unit,
+    /** The same for a whole list, in its order. */
+    val playNextAll: (List<Song>) -> Unit = { it.asReversed().forEach(playNext) },
+    val addAllToQueue: (List<Song>) -> Unit = { it.forEach(addToQueue) },
     /** The "Playing from" label of the queue playing now, or null when it has none. */
     val queueSource: String? = null,
     /** Pause or resume what is playing, from where it is. */
@@ -156,6 +159,8 @@ internal fun SongActions.alsoOnPlay(onPlay: () -> Unit): SongActions = SongActio
     isSounding = isSounding,
     playNext = playNext,
     addToQueue = addToQueue,
+    playNextAll = playNextAll,
+    addAllToQueue = addAllToQueue,
     smartShuffle = { songs, source -> onPlay(); smartShuffle(songs, source) },
     playSong = { song, source -> onPlay(); playSong(song, source) },
 )
@@ -584,7 +589,47 @@ internal enum class ListOrder(val label: String) {
     ALBUM("Album"),
     /** Newest release first, by the year of each song's album; songs with no year come last. */
     RELEASE("Release date"),
+    ;
+
+    companion object {
+        /** The order saved under [name], or null for no saved one or a name this version doesn't have. */
+        fun fromSaved(name: String?): ListOrder? = entries.firstOrNull { it.name == name }
+    }
 }
+
+/**
+ * The order saved for the list under [key], or [initial] until one is picked. Keyed by the page
+ * (a playlist's id or browse id, Liked, the device's files), so each list reopens as it was left
+ * rather than every one falling back to [ListOrder.RECENT].
+ */
+@Composable
+internal fun rememberListOrder(key: String, initial: ListOrder, olderKey: String? = null): androidx.compose.runtime.MutableState<ListOrder> =
+    remember(key) { mutableStateOf(savedOrder(key, olderKey) ?: initial) }
+
+/** The order saved under [key], or, with none there, under [olderKey], which an earlier version saved it by. */
+internal fun savedOrder(key: String, olderKey: String? = null): ListOrder? =
+    ListOrder.fromSaved(com.beatbox.data.settings.AppSettings.listOrder(key))
+        ?: olderKey?.let { ListOrder.fromSaved(com.beatbox.data.settings.AppSettings.listOrder(it)) }
+
+/**
+ * What the order of a YouTube Music page is saved under. A playlist has one key however it is
+ * opened: from the account's list, by a link, or as the copy of it kept in Library, which each
+ * used to keep an order of their own, so one picked on one page wasn't there on the other.
+ */
+internal fun collectionOrderKey(browseId: String): String =
+    "collection:" + if (browseId.startsWith("PL")) "VL$browseId" else browseId
+
+/**
+ * Whether the songs of [browseId] come in an order of their own that nobody adds to: an album
+ * (`MPRE…`), or a list YouTube Music makes itself (`OLAK5uy_…`: an artist's Top songs, most played
+ * first, or an album's songs). "Recently added" means nothing there, and only turns the list round.
+ */
+internal fun hasFixedOrder(browseId: String): Boolean =
+    browseId.startsWith("MPRE") || browseId.removePrefix("VL").startsWith("OLAK5uy_")
+
+/** The order the page of [browseId] opens in: the one [saved] for it, else its own, as YouTube Music has it. */
+internal fun openingOrder(browseId: String, saved: ListOrder?): ListOrder =
+    if (saved == ListOrder.RECENT && hasFixedOrder(browseId)) ListOrder.DEFAULT else saved ?: ListOrder.DEFAULT
 
 /**
  * [items] in this order where it is one that groups by artist, album or release; as they
@@ -634,6 +679,8 @@ internal fun ListSortMenu(
     expanded: Boolean,
     order: ListOrder,
     includeRecent: Boolean = true,
+    // The list the order is for: picking one saves it there, so the list opens the same way next time.
+    orderKey: String? = null,
     onPick: (ListOrder) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -724,7 +771,10 @@ internal fun ListSortMenu(
                                         )
                                     },
                                     trailingIcon = if (option == order) ({ Icon(ImageVector.vectorResource(AppIcons.Check), null) }) else null,
-                                    onClick = { onPick(option) },
+                                    onClick = {
+                                        if (orderKey != null) com.beatbox.data.settings.AppSettings.setListOrder(orderKey, option.name)
+                                        onPick(option)
+                                    },
                                 )
                             }
                         }
@@ -1091,13 +1141,16 @@ internal fun ListPlayRow(
     onToggle: (() -> Unit)? = null,
     /** This list's queue is still loading: the Play button shows but cannot be pressed again. */
     busy: Boolean = false,
+    /** A preview can still be saved, and an existing queue can still be paused or resumed. */
+    canStartQueue: Boolean = true,
 ) {
+    val playEnabled = enabled && !busy && (canStartQueue || onToggle != null)
     val colors = MaterialTheme.colorScheme
     if (posterLayout()) {
         // Play as a glass pill, then round glass buttons beside it, centred under the title.
         Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-            PosterPill(com.beatbox.ui.theme.tr(if (showPause) "Pause" else "Play"), ImageVector.vectorResource(if (showPause) AppIcons.Pause else AppIcons.PlayArrow), enabled && !busy, onToggle ?: onPlay)
-            ShuffleButton(onShuffle, onSmartShuffle, Modifier.size(POSTER_ROUND), enabled = enabled, compact = true)
+            PosterPill(com.beatbox.ui.theme.tr(if (showPause) "Pause" else "Play"), ImageVector.vectorResource(if (showPause) AppIcons.Pause else AppIcons.PlayArrow), playEnabled, onToggle ?: onPlay)
+            ShuffleButton(onShuffle, onSmartShuffle, Modifier.size(POSTER_ROUND), enabled = enabled && canStartQueue, compact = true)
             if (onSave != null) PosterRound(
                 if (saved) ImageVector.vectorResource(AppIcons.Check) else ImageVector.vectorResource(AppIcons.Add),
                 actionLabel ?: if (saved) "Remove from library" else "Save to library",
@@ -1107,10 +1160,10 @@ internal fun ListPlayRow(
         return
     }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        ShuffleButton(onShuffle, onSmartShuffle, Modifier.size(56.dp), enabled = enabled, compact = true)
+        ShuffleButton(onShuffle, onSmartShuffle, Modifier.size(56.dp), enabled = enabled && canStartQueue, compact = true)
         androidx.compose.material3.Button(
             onClick = onToggle ?: onPlay,
-            enabled = enabled && !busy,
+            enabled = playEnabled,
             modifier = Modifier.weight(1f).height(56.dp),
             colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = colors.onSurface, contentColor = colors.surface),
         ) {
@@ -1245,12 +1298,12 @@ private fun ListMoreSheet(c: com.beatbox.data.Collection, isAlbum: Boolean, acti
         val close: () -> Unit = { card?.close() ?: onDismiss() }
         Column {
             com.beatbox.ui.components.MenuRow(ImageVector.vectorResource(AppIcons.Refresh), "Refresh") { close(); onRefresh() }
-            com.beatbox.ui.components.MenuRow(ImageVector.vectorResource(AppIcons.PlaylistPlay), "Play next") { close(); c.songs.asReversed().forEach(actions.playNext) }
-            com.beatbox.ui.components.MenuRow(ImageVector.vectorResource(AppIcons.QueueMusic), "Add to queue") { close(); c.songs.forEach(actions.addToQueue) }
+            com.beatbox.ui.components.MenuRow(ImageVector.vectorResource(AppIcons.PlaylistPlay), "Play next") { close(); actions.playNextAll(c.songs) }
+            com.beatbox.ui.components.MenuRow(ImageVector.vectorResource(AppIcons.QueueMusic), "Add to queue") { close(); actions.addAllToQueue(c.songs) }
             com.beatbox.ui.components.MenuRow(ImageVector.vectorResource(AppIcons.Download), "Download all") {
                 close()
                 com.beatbox.data.tips.Tips.done(com.beatbox.data.tips.Tip.DOWNLOAD)
-                c.songs.forEach { com.beatbox.data.download.Downloads.enqueue(context, it) }
+                com.beatbox.data.download.Downloads.enqueueAll(context, c.songs)
                 fromList?.keepWhole(c.songs)
                 com.beatbox.data.Pills.done(com.beatbox.i18n.Tr.f("Downloading {0} songs", c.songs.size), context)
             }
@@ -1378,7 +1431,8 @@ fun CollectionScreen(
     }
     val loadingState by loader.state.collectAsState()
     val firstPage by loader.preview.collectAsState()
-    val state = firstPage?.let { UiState.Success(it) } ?: loadingState
+    val presentation = CollectionPresentation(firstPage, loadingState)
+    val state = presentation.state
     val listState = rememberLazyListState()
     val band = com.beatbox.ui.components.rememberRubberBand()
     val isAlbum = MusicRepository.typeOf(browseId) == BrowseType.ALBUM
@@ -1390,18 +1444,22 @@ fun CollectionScreen(
     LaunchedEffect(searching, query) {
         if (searching) listState.scrollToItem(0)
     }
-    // Albums have no "Recently added": their order stays the default. Playlists open newest first.
-    var order by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(if (browseId.startsWith("MPRE")) ListOrder.DEFAULT else ListOrder.RECENT) }
+    // Albums and an artist's Top songs have no "Recently added": their order stays the default.
+    // Playlists open in YouTube Music's own order, until the listener picks another, which each list keeps.
+    val orderKey = collectionOrderKey(browseId)
+    var order by remember(orderKey) {
+        mutableStateOf(openingOrder(browseId, savedOrder(orderKey, "collection:$browseId")))
+    }
     var sortOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     val loaded = (state as? UiState.Success)?.data
     val context = androidx.compose.ui.platform.LocalContext.current
     // Played from often and not yet saved: the download, in this page's menu, pointed out once.
     val collectionPlays by com.beatbox.data.history.ListenedCollections.plays.collectAsState()
-    val downloadEntries by com.beatbox.data.download.Downloads.entries.collectAsState()
     val playedOften = collectionPlays.firstOrNull { it.browseId == browseId }?.playedAt.orEmpty().size >= com.beatbox.data.tips.TipRules.DOWNLOAD_AFTER_PLAYS
     val savedAll = loaded?.songs?.let { songs ->
-        val pick = com.beatbox.data.download.downloadSelection(songs, downloadEntries)
+        val pick by remember(songs) { com.beatbox.data.download.Downloads.selections(songs) }
+            .collectAsState(remember(songs) { com.beatbox.data.download.Downloads.currentSelection(songs) })
         pick.wanted.isEmpty() || pick.complete.size == pick.wanted.size
     } ?: true
     val downloadTip = com.beatbox.ui.components.rememberTipTarget(
@@ -1491,8 +1549,8 @@ fun CollectionScreen(
                             }
                             Box {
                                 androidx.compose.material3.IconButton(onClick = { sortOpen = true }) { Icon(ImageVector.vectorResource(AppIcons.Sort), "Sort") }
-                                // An album's songs aren't added to it: no "Recently added" there.
-                                ListSortMenu(sortOpen, order, includeRecent = !browseId.startsWith("MPRE"), onPick = { order = it; sortOpen = false }, onDismiss = { sortOpen = false })
+                                // Nobody adds songs to an album or an artist's Top songs: no "Recently added" there.
+                                ListSortMenu(sortOpen, order, includeRecent = !hasFixedOrder(browseId), orderKey = orderKey, onPick = { order = it; sortOpen = false }, onDismiss = { sortOpen = false })
                             }
                             androidx.compose.material3.IconButton(onClick = { moreOpen = true }, enabled = loaded != null, modifier = Modifier.tipAnchor(downloadTip)) { Icon(ImageVector.vectorResource(AppIcons.MoreHoriz), "More") }
                         }
@@ -1502,7 +1560,7 @@ fun CollectionScreen(
                 com.beatbox.ui.components.SongSelectionBar(
                     selection,
                     rows = listed.mapIndexed { i, s -> "$i:${s.videoId}" to s },
-                    onAddToQueue = { picked -> picked.forEach(actions.addToQueue) },
+                    onAddToQueue = { picked -> actions.addAllToQueue(picked) },
                     onRemove = if ((state as? UiState.Success)?.data?.owned == true) ({ keys -> removeSongs(listed.filterIndexed { i, s -> "$i:${s.videoId}" in keys && s.videoId !in removed }) }) else null,
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
@@ -1583,6 +1641,7 @@ fun CollectionScreen(
                                             val accountSaved = rememberAccountSaved(c, own != null)
                                             ListPlayRow(
                                                 enabled = c.songs.isNotEmpty(),
+                                                canStartQueue = presentation.canStartQueue,
                                                 saved = saved || accountSaved.saved,
                                                 onPlay = { actions.playAll(shown.ifEmpty { c.songs }, 0, false, c.title) },
                                                 showPause = actions.queueSource == c.title && actions.currentVideoId != null && actions.isSounding,

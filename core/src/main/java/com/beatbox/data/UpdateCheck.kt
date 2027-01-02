@@ -34,7 +34,7 @@ import kotlinx.serialization.json.longOrNull
 import okhttp3.Request
 
 /**
- * Whether a newer OpenTune is published on GitHub Releases, and which of its
+ * Whether a newer BeatBox is published on GitHub Releases, and which of its
  * APKs fits this phone.
  *
  * GitHub's API allows 60 requests an hour from one address, and on mobile
@@ -57,6 +57,7 @@ object UpdateCheck {
     private const val RECHECK_FOUND_MS = 20L * 60 * 1000
     /** The processors releases carry their own APK for; anything else gets the universal one. */
     private val BUILT_FOR = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+    private val WATCH_APK = Regex("""^(?:BeatBox|BeatBox)-Wear-.*\.apk$""")
     private val TAG_IN_URL = Regex("""/releases/tag/v?([0-9][0-9A-Za-z.\-]*)$""")
 
     /** One file attached to a release. */
@@ -70,6 +71,8 @@ object UpdateCheck {
         val apk: Asset?,
         /** SHA256SUMS.txt, when the release has one. */
         val sums: Asset?,
+        /** The watch app's APK (BeatBox-Wear-vX.Y.Z.apk), when the release has one; the watch updates itself from it. */
+        val watchApk: Asset? = null,
     )
 
     sealed interface Result {
@@ -155,31 +158,28 @@ object UpdateCheck {
     internal fun fromPage(finalUrl: String, abis: List<String>): Release? {
         val version = TAG_IN_URL.find(finalUrl.substringBefore('?'))?.groupValues?.get(1) ?: return null
         val abi = abis.firstOrNull { it in BUILT_FOR } ?: "universal"
-        val name = "BeatBox-v$version-$abi.apk"
+        val name = "NepTune-v$version-$abi.apk"
         return Release(
             version = version,
             page = "$RELEASES_PAGE/tag/v$version",
             notes = "",
             apk = Asset(name, "$DOWNLOADS/v$version/$name", 0),
             sums = Asset("SHA256SUMS.txt", "$DOWNLOADS/v$version/SHA256SUMS.txt", 0),
+            watchApk = Asset("BeatBox-Wear-v$version.apk", "$DOWNLOADS/v$version/BeatBox-Wear-v$version.apk", 0),
         )
     }
 
-    @Volatile private var checkedThisSession = false
-
     /**
-     * The automatic check: checks immediately on the first open of each app session
-     * when [checkOnLaunch] is true, and otherwise goes online at most every few hours,
-     * so a new release pops up right after opening the app instead of waiting hours.
-     * Null when there's nothing newer, or the user said "not now" to it.
+     * The automatic check: online at most every few hours, otherwise the
+     * newer release a recent check found (in the app or in the background),
+     * so a release found while the app was closed is still offered when it
+     * opens. Null when there's nothing newer, or the user said "not now" to it.
      */
-    suspend fun checkIfDue(context: Context, checkOnLaunch: Boolean = false): Release? {
+    suspend fun checkIfDue(context: Context): Release? {
         val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val every = if (found(prefs) != null) RECHECK_FOUND_MS else AUTO_EVERY_MS
-        val launchCheck = checkOnLaunch && !checkedThisSession
-        if (checkOnLaunch) checkedThisSession = true
-        if (launchCheck || now - prefs.getLong("checkedAt", 0) >= every) {
+        if (now - prefs.getLong("checkedAt", 0) >= every) {
             val result = check()
             if (result !is Result.Failed) prefs.edit { putLong("checkedAt", now) }
             when (result) {
@@ -276,7 +276,7 @@ object UpdateCheck {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(com.beatbox.core.R.drawable.ic_stat_beatbox)
+            .setSmallIcon(com.beatbox.core.R.drawable.ic_stat_opentune)
             .setContentTitle(com.beatbox.i18n.Tr.f("BeatBox {0} is out", release.version))
             .setContentText(com.beatbox.i18n.Tr.f("Tap to update from {0}", BuildConfig.VERSION_NAME))
             .setContentIntent(open)
@@ -301,27 +301,50 @@ object UpdateCheck {
             )
         }
         val apks = assets.filter { it.name.endsWith(".apk") }
-        val apk = abis.firstNotNullOfOrNull { abi -> apks.firstOrNull { it.name.endsWith("-$abi.apk") } }
-            ?: apks.firstOrNull { it.name.endsWith("-universal.apk") }
+        // The watch app's file is never the phone's, whatever its name ends in.
+        val phoneApks = apks.filterNot { WATCH_APK.matches(it.name) }
+        val apk = abis.firstNotNullOfOrNull { abi -> phoneApks.firstOrNull { it.name.endsWith("-$abi.apk") } }
+            ?: phoneApks.firstOrNull { it.name.endsWith("-universal.apk") }
         return Release(
             version = tag,
             page = obj.str("html_url") ?: RELEASES_PAGE,
             notes = obj.str("body").orEmpty(),
             apk = apk,
             sums = assets.firstOrNull { it.name.startsWith("SHA256SUMS") },
+            watchApk = apks.firstOrNull { WATCH_APK.matches(it.name) },
         )
     }
 
-    /** Compares dotted versions number by number: 1.10 is newer than 1.9. */
+    /**
+     * Compares dotted versions number by number: 1.10 is newer than 1.9. A beta
+     * ("1.3.0-beta.2", see docs/beta.md) comes before its release and after the
+     * betas numbered below it, so a tester is offered the release once it's out.
+     * Any other suffix ("-preview") is ignored, as before.
+     */
     fun isNewer(candidate: String, current: String): Boolean {
-        val a = candidate.split('.', '-').map { it.toIntOrNull() ?: 0 }
-        val b = current.split('.', '-').map { it.toIntOrNull() ?: 0 }
-        for (i in 0 until maxOf(a.size, b.size)) {
-            val x = a.getOrElse(i) { 0 }
-            val y = b.getOrElse(i) { 0 }
+        val a = parts(candidate)
+        val b = parts(current)
+        for (i in 0 until maxOf(a.numbers.size, b.numbers.size)) {
+            val x = a.numbers.getOrElse(i) { 0 }
+            val y = b.numbers.getOrElse(i) { 0 }
             if (x != y) return x > y
         }
-        return false
+        // The same numbers: a release beats its betas, a later beta an earlier one.
+        return when {
+            a.beta == null -> b.beta != null
+            b.beta == null -> false
+            else -> a.beta > b.beta
+        }
+    }
+
+    private class Parts(val numbers: List<Int>, val beta: Int?)
+
+    private val PRE_RELEASE = Regex("""-(?:alpha|beta|rc)\.?(\d*)""", RegexOption.IGNORE_CASE)
+
+    private fun parts(version: String): Parts {
+        val main = version.substringBefore('-').substringBefore('+')
+        val beta = PRE_RELEASE.find(version)?.groupValues?.get(1)?.let { it.toIntOrNull() ?: 0 }
+        return Parts(main.split('.').map { it.toIntOrNull() ?: 0 }, beta)
     }
 
     private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull

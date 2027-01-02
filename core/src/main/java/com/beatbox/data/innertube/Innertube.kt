@@ -24,6 +24,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonArrayBuilder
@@ -284,7 +285,7 @@ object Innertube {
         Log.d(
             TAG,
             "acting as channel pageId=${pageId ?: "none"} authUser=${authUser ?: "as-is"} " +
-                "(override=${channelOverride != null})",
+                    "(override=${channelOverride != null})",
         )
     }
 
@@ -399,9 +400,9 @@ object Innertube {
                     Log.d(
                         TAG,
                         "session scope: authUser=${fresh.authUser} " +
-                            "pageId=${fresh.pageId ?: "none"} " +
-                            "dataSyncId=${if (fresh.dataSyncId != null) "present" else "none"} " +
-                            "cver=${fresh.clientVersion ?: WEB_REMIX_VERSION}",
+                                "pageId=${fresh.pageId ?: "none"} " +
+                                "dataSyncId=${if (fresh.dataSyncId != null) "present" else "none"} " +
+                                "cver=${fresh.clientVersion ?: WEB_REMIX_VERSION}",
                     )
                 }
         }
@@ -474,12 +475,19 @@ object Innertube {
 
     private const val WEB_USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
+                "(KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
 
     private val json = Json { ignoreUnknownKeys = true }
 
     /** See [postPlayer] — the per-request ceiling on the walk's hot path. */
     private const val PLAYER_TIMEOUT_MS = 6_000L
+
+    /**
+     * Just under [PLAYER_TIMEOUT_MS], so a request nothing answers ends in OkHttp's own timeout,
+     * and its connection is let go of (see [com.beatbox.data.Http]). Cancelled at the ceiling, it
+     * wasn't: every client after it was asked over the same silent connection.
+     */
+    private const val PLAYER_SILENCE_MS = 5_000L
 
     private val client = HttpClient(OkHttp) {
         // Same OkHttp instance ExoPlayer streams through — see Http.
@@ -532,6 +540,8 @@ object Innertube {
                 Log.d(TAG, "not retrying, request timed out: ${e.message}")
                 throw e
             } catch (e: IOException) {
+                // Nothing has been answered for a while: another go right away only keeps the radio on.
+                if (StreamResolver.struggling) throw e
                 Log.d(TAG, "retrying: ${e.message}")
             }
             delay(backoff)
@@ -637,11 +647,11 @@ object Innertube {
             nextAnswers.entries.removeAll { nowNanos - it.value.atNanos > NEXT_KEPT_NANOS }
             nextAnswers[videoId]?.takeIf { it.account == account } ?: run {
                 val answer = nextScope.async {
-                    postMusic("next") {
+                    packed(postMusic("next") {
                         put("videoId", videoId)
                         put("playlistId", "RDAMVM$videoId")
                         put("isAudioOnly", true)
-                    }
+                    })
                 }
                 NextAnswer(account, nowNanos, answer).also { kept ->
                     nextAnswers[videoId] = kept
@@ -652,8 +662,22 @@ object Innertube {
                 }
             }
         }
-        return asked.answer.await()
+        val packed = asked.answer.await()
+        return withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val answer = unpacked(packed)
+            if (com.beatbox.data.library.AiMark.inWatchResponse(answer)) {
+                com.beatbox.data.library.AiShieldStore.markSong(videoId)
+            }
+            json.parseToJsonElement(answer).jsonObject
+        }
     }
+
+    internal fun packed(answer: JsonObject): ByteArray = java.io.ByteArrayOutputStream().also { out ->
+        java.util.zip.GZIPOutputStream(out).bufferedWriter().use { it.write(answer.toString()) }
+    }.toByteArray()
+
+    internal fun unpacked(packed: ByteArray): String =
+        java.util.zip.GZIPInputStream(packed.inputStream()).bufferedReader().use { it.readText() }
 
     /**
      * [next]'s answers, by song, for a few minutes.
@@ -665,8 +689,11 @@ object Innertube {
      * [NEXT_KEPT_NANOS] after. Kept against the account that asked: a different one
      * gets its own. It runs on its own, so lyrics being dropped as the song changes
      * doesn't take the answer away from autoplay, still waiting on it.
+     *
+     * Kept packed: read, one takes some 4 MB, and a few shuffles ask for dozens of songs,
+     * which filled the memory an app is given.
      */
-    private class NextAnswer(val account: String?, val atNanos: Long, val answer: kotlinx.coroutines.Deferred<JsonObject>)
+    private class NextAnswer(val account: String?, val atNanos: Long, val answer: kotlinx.coroutines.Deferred<ByteArray>)
     private val nextAnswers = HashMap<String, NextAnswer>()
     private val nextScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     private const val NEXT_KEPT_NANOS = 5L * 60 * 1_000_000_000L
@@ -733,6 +760,16 @@ object Innertube {
         }
 
     /**
+     * [search] as someone signed out gets it, which now and then has a song the account's own
+     * results don't. No session cookie, so it isn't logged to the account's history either.
+     */
+    suspend fun searchSignedOut(query: String, params: String): JsonObject =
+        postMusicAnonymous("search", currentLanguage) {
+            put("query", query)
+            put("params", params)
+        }
+
+    /**
      * The `player` response for [videoId] as seen by [client] — the audio
      * formats and whatever it takes to unlock them.
      *
@@ -789,11 +826,11 @@ object Innertube {
          */
         val looksLikeBotCheck: Boolean
             get() = !isAgeGate && (
-                reason.contains("bot", ignoreCase = true) ||
-                    reason.contains("unusual traffic", ignoreCase = true) ||
-                    reason.contains("sign in", ignoreCase = true) ||
-                    reason.contains("login_required", ignoreCase = true)
-                )
+                    reason.contains("bot", ignoreCase = true) ||
+                            reason.contains("unusual traffic", ignoreCase = true) ||
+                            reason.contains("sign in", ignoreCase = true) ||
+                            reason.contains("login_required", ignoreCase = true)
+                    )
 
         /**
          * Whether the track is gated on the viewer's age rather than refused.
@@ -808,9 +845,9 @@ object Innertube {
          */
         val isAgeGate: Boolean
             get() = reason.contains("confirm your age", ignoreCase = true) ||
-                reason.contains("age-restricted", ignoreCase = true) ||
-                reason.contains("age restricted", ignoreCase = true) ||
-                reason.contains("inappropriate for some users", ignoreCase = true)
+                    reason.contains("age-restricted", ignoreCase = true) ||
+                    reason.contains("age restricted", ignoreCase = true) ||
+                    reason.contains("inappropriate for some users", ignoreCase = true)
 
         /**
          * Whether asking again can only ever get the same answer — a takedown,
@@ -895,9 +932,9 @@ object Innertube {
             Log.w(
                 TAG,
                 "player response has no playbackTracking for $videoId " +
-                    "(status=${playability?.get("status")?.jsonPrimitive?.content}, " +
-                    "reason=${playability?.get("reason")?.jsonPrimitive?.content}, " +
-                    "sts=${signatureTimestamp ?: "none"})",
+                        "(status=${playability?.get("status")?.jsonPrimitive?.content}, " +
+                        "reason=${playability?.get("reason")?.jsonPrimitive?.content}, " +
+                        "sts=${signatureTimestamp ?: "none"})",
             )
             return null
         }
@@ -1483,6 +1520,7 @@ object Innertube {
      */
     private suspend fun postMusicAnonymous(
         endpoint: String,
+        language: String = "en",
         bodyExtras: JsonObjectBuilder.() -> Unit,
     ): JsonObject {
         val clientVersion = webRemixVersion
@@ -1503,7 +1541,7 @@ object Innertube {
                             putJsonObject("client") {
                                 put("clientName", "WEB_REMIX")
                                 put("clientVersion", clientVersion)
-                                put("hl", "en")
+                                put("hl", language)
                                 put("gl", currentRegion)
                                 visitorData?.let { put("visitorData", it) }
                             }
@@ -1557,7 +1595,10 @@ object Innertube {
         if (authenticated && cookie != null) ensureSessionScope()
         val session = scope
         return client.post("${playerClient.apiBase()}/player") {
-            timeout { requestTimeoutMillis = PLAYER_TIMEOUT_MS }
+            timeout {
+                requestTimeoutMillis = PLAYER_TIMEOUT_MS
+                socketTimeoutMillis = PLAYER_SILENCE_MS
+            }
             contentType(ContentType.Application.Json)
             parameter("prettyPrint", "false")
             header("User-Agent", playerClient.userAgent)

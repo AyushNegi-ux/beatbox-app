@@ -10,7 +10,7 @@ import kotlinx.coroutines.withContext
 /** Sharing an album or playlist: a link for YouTube Music's own, the songs themselves for one made in the app. */
 object ListShare {
     /**
-     * Where [browseId] opens on YouTube Music, and in OpenTune for anyone who
+     * Where [browseId] opens on YouTube Music, and in BeatBox for anyone who
      * has it: playlists as playlist?list=, albums and the rest as browse/.
      */
     fun linkFor(browseId: String): String = when {

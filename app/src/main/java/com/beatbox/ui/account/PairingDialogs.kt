@@ -56,18 +56,18 @@ object PairingLinks {
 
     fun receive(intent: Intent?): Boolean {
         val uri = intent?.data ?: return false
-        if ((uri.scheme == "beatbox" || uri.scheme == "opentune") && (uri.host == "watch" || uri.host == "tv")) {
+        if (uri.scheme == "opentune" && (uri.host == "watch" || uri.host == "tv")) {
             watch.value = com.beatbox.data.connect.WatchCode.parse(uri.toString())
             return true
         }
-        val own = (uri.scheme == "beatbox" || uri.scheme == "opentune") && uri.host == "pair"
-        val site = uri.scheme == "https" && uri.host == "ayushnegi-ux.github.io" && uri.path == "/beatbox-app/pair/"
+        val own = uri.scheme == "opentune" && uri.host == "pair"
+        val site = uri.scheme == "https" && uri.host == "AyushNegi-ux.github.io" && uri.path == "/Opentune/pair/"
         if (!own && !site) return false
         // Opened again from Recents, Android hands back the link the app was first opened
         // with: a code already dealt with (or run out), not a new scan.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return true
         if (own && uri.path == "/web") {
-            val offer = runCatching { WebShareOffer.parse(uri.fragment.orEmpty()) }.getOrNull()
+            val offer = runCatching { WebShareOffer.parse(uri.fragment.orEmpty(), uri.getQueryParameter("k")) }.getOrNull()
             if (offer != null && synchronized(doneWeb) { offer.tag in doneWeb }) return true
             pendingWeb.value = offer
             if (offer == null) problem.value = WebSignIn.EXPIRED
@@ -281,14 +281,15 @@ fun ConfirmPairing() {
         }
         return
     }
-    FloatingCard(onDismiss = { if (!busy) PairingLinks.dismiss() }, title = "Connect your TV") {
+    // The code can be a TV's or a computer's; it doesn't say which.
+    FloatingCard(onDismiss = { if (!busy) PairingLinks.dismiss() }, title = "Link a device") {
         Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(com.beatbox.i18n.Tr.f("Share your YouTube Music session with the device at {0}? Approve only if you just scanned the QR code on your own TV.", current.host))
+            Text(com.beatbox.i18n.Tr.f("Share your YouTube Music session with the device at {0}? Approve only if you just scanned the QR code on your own TV or computer.", current.host))
             Text(account?.email?.takeIf { it.isNotBlank() } ?: if (signedIn) "Your signed-in YouTube Music account" else "Sign in on this phone first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (signedIn && choices.offered) Column { ShareChoiceRows(choices, enabled = !busy) }
             status?.let { Text(it) }
             if (!signedIn) SheetButton("Sign in to YouTube Music", onClick = { login = true }, tone = SheetTone.Primary)
-            else if (!busy) SheetButton("Sign this TV in", tone = SheetTone.Primary, onClick = {
+            else if (!busy) SheetButton("Sign it in", tone = SheetTone.Primary, onClick = {
                 busy = true; status = "Connecting securely…"
                 scope.launch {
                     try {
@@ -303,9 +304,9 @@ fun ConfirmPairing() {
                         when {
                             missed.isNotEmpty() -> Pills.info(Tr.f("Signed in. {0} couldn't be shared: sign in to it on the device itself.", names(missed)), context)
                             took.isNotEmpty() -> Pills.done(Tr.f("Signed in, with {0} too.", names(took)), context)
-                            else -> Pills.done("Signed in. Your account is on the TV now.", context)
+                            else -> Pills.done("Signed in", context)
                         }
-                        status = "Your TV is signed in."; PairingLinks.dismiss()
+                        PairingLinks.dismiss()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) {
                         val network = withContext(Dispatchers.IO) { runCatching { LanNetworks.status(context, current.hosts) }.getOrNull() }
@@ -321,7 +322,7 @@ fun ConfirmPairing() {
 
 /**
  * The web player's code: it has no YouTube Music session to take (it uses the browser's own),
- * only the integrations it asks for, sealed for the OpenTune extension in that browser.
+ * only the integrations it asks for, sealed for the BeatBox extension in that browser.
  */
 @Composable
 internal fun ConfirmWebShare(

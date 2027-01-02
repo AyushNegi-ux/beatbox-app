@@ -23,6 +23,12 @@ object QueueStore {
         /** Each song's [QueueTier], in [songs]' order; null when all are the list's. */
         val tiers: List<QueueTier>? = null,
         val shuffle: Boolean = false,
+        /** With [shuffle], the songs are in the order they play in; else the player mixes them itself, as every queue saved before this was. */
+        val mixed: Boolean = false,
+        /** With [mixed], the ids of the songs shuffle moved, in the order turning it off puts them back in. */
+        val order: List<String>? = null,
+        /** Each song's track number, or else its place in its list, in [songs]' order: which songs of an album run on (see [albumRunsOn]). */
+        val places: List<Int?>? = null,
         val repeat: Int = 0,
     )
 
@@ -54,13 +60,21 @@ object QueueStore {
     internal fun trimmed(saved: Saved, max: Int = MAX_SONGS): Saved {
         if (saved.songs.size <= max) return saved
         val index = saved.index.coerceIn(saved.songs.indices)
-        // A few of the songs already played stay before it, for Previous; the rest are the ones to come.
-        val start = (index - PLAYED_KEPT).coerceIn(0, saved.songs.size - max)
+        val start = window(saved.songs.size, index, max).first
         return saved.copy(
             songs = saved.songs.subList(start, start + max).toList(),
             index = index - start,
             tiers = saved.tiers?.drop(start)?.take(max),
+            places = saved.places?.drop(start)?.take(max),
+            order = saved.order?.let { ids -> saved.songs.subList(start, start + max).mapTo(HashSet()) { it.videoId }.let { kept -> ids.filter { it in kept } } },
         )
+    }
+
+    /** The places of a queue of [size] songs, at [index], that are kept: a few already played, for Previous, and the ones to come. */
+    internal fun window(size: Int, index: Int, max: Int = MAX_SONGS): IntRange {
+        if (size <= max) return 0 until size
+        val start = (index.coerceIn(0, size - 1) - PLAYED_KEPT).coerceIn(0, size - max)
+        return start until start + max
     }
 
     /**
@@ -85,3 +99,12 @@ object QueueStore {
     /** Songs already played kept before the current one when a long queue is cut. */
     private const val PLAYED_KEPT = 20
 }
+
+/**
+ * Where song [i] of [saved] says it is in its list, so songs of an album still run on where they
+ * did (see [albumRunsOn]). A shuffled one with no place kept gets one next to no other's.
+ */
+internal fun placeAfterRestart(saved: QueueStore.Saved, i: Int): Int? =
+    saved.places?.getOrNull(i) ?: (UNPLACED + i * 2).takeIf { saved.shuffle && saved.mixed }
+
+private const val UNPLACED = 1_000_000

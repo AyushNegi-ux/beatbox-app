@@ -1,5 +1,7 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { isDesktop, onDesktopCommand } from '@/desktop/desktop';
+import { isDesktop, onDesktopCommand, trayPopupHost } from '@/desktop/desktop';
+import { useLocalApiBridgeHandler } from '@/desktop/localApi';
+import { TrayPopupFeed } from '@/desktop/popup/useTrayPopupFeed';
 import { PhoneSignInDialog } from '@/desktop/PhoneSignIn';
 import { usePlayer, partyPlayer } from '@/state/player';
 import { MAINTENANCE_POLL_MS, refreshMaintenance, useMaintenance } from '@/config/maintenance';
@@ -10,7 +12,7 @@ import '@/together/room';
 import { useDiscordPresence } from '@/playback/discordPresence';
 import { useLastFmScrobbler } from '@/desktop/lastfm';
 import { useTelegramQueueReporter } from '@/desktop/telegram';
-import { useDesktopUpdate } from '@/desktop/updates';
+import { useDesktopUpdate, useUpdateAnnouncer } from '@/desktop/updates';
 import { UpdatePopup } from '@/desktop/UpdatePopup';
 import { startHistoryReporting } from '@/playback/historyReporting';
 import { startListenLearning } from '@/playback/listens';
@@ -35,6 +37,7 @@ import { MobileDock } from './MobileDock';
 import { RoomNotice } from './RoomNotice';
 import { AccountSyncAsk } from './AccountSyncAsk';
 import { SettingsOfferAsk } from './SettingsOfferAsk';
+import { ConnectKnocks } from './ConnectKnocks';
 import { initConnect } from '@/connect/connect';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { Sidebar } from './Sidebar';
@@ -143,6 +146,8 @@ export function AppShell() {
     !!desktopUpdate.latest;
   const updateRequiredRef = useRef(updateRequired);
   updateRequiredRef.current = updateRequired;
+  useUpdateAnnouncer();
+  useLocalApiBridgeHandler();
   usePageScroll();
   const edge = useScrollEdge();
   // Plays into the account's YouTube Music history (Settings › Share Listening Activity).
@@ -280,6 +285,8 @@ export function AppShell() {
       {/* The side panel slides in from beyond the right edge; never let it scroll the page. */}
       <div className="relative min-h-0 overflow-hidden">
         <Appearance />
+        {/* The desktop app's tray mini player: the player's state for it while it's open. */}
+        {trayPopupHost() && <TrayPopupFeed />}
         <Sidebar />
         <MobileTopBar />
         {/* The page scrolls under the fixed sidebar and the floating player. */}
@@ -315,6 +322,7 @@ export function AppShell() {
         <>
           <AccountSyncAsk />
           <SettingsOfferAsk />
+          <ConnectKnocks />
         </>
       )}
       {isDesktop && <PhoneSignInDialog />}

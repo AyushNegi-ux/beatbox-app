@@ -12,6 +12,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.TransferListener
+import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.beatbox.data.Http
@@ -19,6 +20,7 @@ import com.beatbox.data.innertube.StreamResolver
 import com.beatbox.data.lossless.ExternalStreams
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 
 /**
  * Where songs are read from: an `opentune://track/<id>` item through the
@@ -31,12 +33,12 @@ import kotlinx.coroutines.runBlocking
  * as the main player does and share its cache.
  */
 @OptIn(UnstableApi::class)
-internal class SongSources(context: Context) {
+class SongSources(context: Context) {
     // The same OkHttp client Innertube and the stream resolver use — a
     // stream URL is bound to the connection context of the request that
     // minted it, so a separate HTTP stack here risks a 403 on playback.
     // No fixed User-Agent: [resolveTrack] sends the minting client's own.
-    private val refusing = RefusalReportingDataSource.Factory(OkHttpDataSource.Factory(Http.client))
+    private val refusing = RefusalReportingDataSource.Factory(OkHttpDataSource.Factory(songClient(Http.client)))
     // An add-on's file that answers HTTP 429 is waited on and asked again, and one that
     // refuses its link gets a new link from the add-on, rather than the song falling back.
     // A request the player has stopped reading is ended, and the rest asked for when it reads
@@ -45,17 +47,13 @@ internal class SongSources(context: Context) {
         HangUpWhenIdle(RenewingDataSource(refusing.createDataSource(), renew = ExternalStreams::refreshLinkFor, patient = ExternalStreams::isAddonLink))
     }
     private val resolving = ResolvingDataSource.Factory(http, ::resolveTrack)
-    // External FLAC streams and adaptive YouTube video streams are fetched in 2 MB bounded pieces
-    // so CDN throttling never stalls unbounded reads and seeks stay aligned with what probe() verified.
+    // A FLAC from an external source is fetched in pieces, each as playback nears it (see
+    // ChunkedDataSource); YouTube's own streams are read as before.
     private val pieces = DataSource.Factory {
-        ChunkedDataSource(resolving.createDataSource()) { spec -> shouldChunkStream(spec.uri) }
+        ChunkedDataSource(resolving.createDataSource()) { spec -> externalStreamKeyOf(spec.uri) != null }
     }
 
-    val cached: CacheDataSource.Factory = CacheDataSource.Factory()
-        .setCache(AudioCache.get(context))
-        .setUpstreamDataSourceFactory(pieces)
-        .setCacheKeyFactory { spec -> cacheKeyOf(spec.uri) ?: spec.key ?: spec.uri.toString() }
-        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    val cached: CacheDataSource.Factory = throughSongCache(AudioCache.get(context), pieces)
 
     // Files, content:// and direct http (a song on your own server, a station, an audiobook,
     // a podcast episode from its feed) go straight to the platform source, its http side on the
@@ -74,9 +72,26 @@ internal class SongSources(context: Context) {
     val routing: DataSource.Factory = SchemeRoutingDataSource.Factory(streams = cached, local = direct)
 }
 
-/** Whether [uri] should be fetched in bounded 2 MB range pieces rather than an unbounded stream request. */
-internal fun shouldChunkStream(uri: Uri): Boolean =
-    externalStreamKeyOf(uri) != null || isVideoOnlyUri(uri)
+/**
+ * [upstream] read through the song cache, each stream under [cacheKeyOf]'s name for it. Every
+ * player reads songs this way: an add-on's FLAC was kept under one name when a song started on it
+ * and looked for under another when a player was put on it outright, so the main player, taking a
+ * song over from a mix, fetched again what the second player already had on the phone.
+ */
+@OptIn(UnstableApi::class)
+internal fun throughSongCache(cache: Cache, upstream: DataSource.Factory): CacheDataSource.Factory = CacheDataSource.Factory()
+    .setCache(cache)
+    .setUpstreamDataSourceFactory(upstream)
+    .setCacheKeyFactory { spec -> cacheKeyOf(spec.uri) ?: spec.key ?: spec.uri.toString() }
+    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+
+/**
+ * [base] with less patience for YouTube's media servers: they answer at once or not at all, and
+ * thirty seconds on a connection that went silent is longer than the song has buffered. An
+ * add-on's server may need its time, so it keeps [base]'s. Same connections, see [Http].
+ */
+internal fun songClient(base: OkHttpClient, silenceMs: Int = 8_000): OkHttpClient =
+    Http.impatient(base, silenceMs) { it.host.endsWith(".googlevideo.com") }
 
 /** Swaps an `opentune://track/<id>` spec for the stream URL it stands for, with the headers that URL needs. */
 @OptIn(UnstableApi::class)
@@ -106,7 +121,8 @@ internal fun resolveTrack(dataSpec: DataSpec): DataSpec {
 
 /**
  * Tells [StreamResolver] when googlevideo refuses a URL it handed out, so
- * the cached URL is dropped and the next attempt resolves a new one.
+ * the cached URL is dropped and the next attempt resolves a new one, and when
+ * one opens so a successful play clears any earlier video refusal count.
  */
 @OptIn(UnstableApi::class)
 private class RefusalReportingDataSource(
@@ -117,7 +133,7 @@ private class RefusalReportingDataSource(
     override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
 
     override fun open(dataSpec: DataSpec): Long = try {
-        upstream.open(dataSpec)
+        upstream.open(dataSpec).also { StreamResolver.onPlaybackOpened(dataSpec.uri.toString()) }
     } catch (e: HttpDataSource.InvalidResponseCodeException) {
         StreamResolver.onPlaybackRefused(dataSpec.uri.toString(), e.responseCode)
         throw e

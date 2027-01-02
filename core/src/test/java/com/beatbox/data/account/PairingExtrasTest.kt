@@ -15,7 +15,7 @@ import org.junit.Test
 
 /**
  * The pairing's optional second packet, over real loopback sockets, against both ends as
- * every earlier OpenTune wrote them (the [oldReceiver] and [oldSender] below are that code).
+ * every earlier BeatBox wrote them (the [oldReceiver] and [oldSender] below are that code).
  */
 class PairingExtrasTest {
     private val cookie = "SAPISID=abc; HSID=def"

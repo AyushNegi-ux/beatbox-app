@@ -7,7 +7,7 @@ describe('verification is private to the official source', () => {
     expect(isOfficialAddon(OFFICIAL_ADDON + '/netease/manifest.json')).toBe(true);
     expect(needsVerification(OFFICIAL_ADDON + '/netease/search?q=track')).toBe(true);
     for (const url of [
-      'https://public-addon.example/search?q=OpenTune',
+      'https://public-addon.example/search?q=BeatBox',
       'https://public-addon.example/auth/web/info',
       'https://losslessbridge.de.deplexo.com/stream/123',
       'https://bluebit.jucepe0929.workers.dev/search?q=test',
@@ -27,8 +27,8 @@ describe('verification is private to the official source', () => {
     expect(blocked).not.toHaveBeenCalled();
   });
 });
-describe('verification extends to AerTune by exact origin', () => {
-  it('covers AerTune protected calls, and nothing that merely resembles it', () => {
+describe('verification extends to AuraFLAC by exact origin', () => {
+  it('covers AuraFLAC protected calls, and nothing that merely resembles it', () => {
     expect(needsVerification(AERTUNE_ADDON + '/k/0123456789abcdef0123456789abcdef/search?q=track')).toBe(true);
     expect(needsVerification(AERTUNE_ADDON + '/k/0123456789abcdef0123456789abcdef/manifest.json')).toBe(false);
     for (const url of [

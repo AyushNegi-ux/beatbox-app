@@ -137,7 +137,7 @@ it('stays out of the way while an extension seen here before wakes, with a quiet
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1600);
     });
-    expect(document.querySelector('[data-extension-hint="connecting"]')?.textContent).toContain('Connecting to the NepTune extension');
+    expect(document.querySelector('[data-extension-hint="connecting"]')?.textContent).toContain('Connecting to the BeatBox extension');
     // It answers: the note goes, and no popup ever showed.
     state.extension = present;
     state.lyrics = 'granted';

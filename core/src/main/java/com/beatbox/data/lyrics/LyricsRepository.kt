@@ -4,6 +4,7 @@ import com.beatbox.data.isYouTubeId
 import com.beatbox.data.DebugLog as Log
 import com.beatbox.data.Http
 import com.beatbox.data.innertube.Innertube
+import com.beatbox.data.local.EmbeddedLyrics
 import com.beatbox.data.local.LocalMusic
 import com.beatbox.data.podcasts.Podcasts
 import java.io.File
@@ -58,10 +59,13 @@ import okhttp3.Request
  * through [Lyrics.Synced.autoOffsetMs]. What's found is kept (see
  * [LyricsDisk]); kept lyrics short of word sync are asked again in the
  * background as their song plays, now and then (see [lyricsUpdates]). Within
- * LRCLIB: an exact match on title, artist and duration; then a search on
+ * LRCLIB: an exact match on title, artist and duration, or where word sync is
+ * wanted another copy of the same recording that has it; then a search on
  * title and artist, preferring synced results whose duration is closest;
  * then a free-text search on the cleaned title. YouTube Music's lyrics are
- * unsynced and never used for local files.
+ * unsynced and never used for local files. Those can carry lyrics of their
+ * own (see [EmbeddedLyrics]): timed, they're shown without asking anyone;
+ * untimed, they're shown when no source has timed ones.
  */
 object LyricsRepository {
     private const val BASE = "https://lrclib.net/api"
@@ -76,7 +80,16 @@ object LyricsRepository {
     private const val CLOSE_S = 2.0
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val cache = ConcurrentHashMap<String, Lyrics>()
+
+    /** Songs whose lyrics kept on disk were read this launch. */
+    private val readFromDisk = ConcurrentHashMap.newKeySet<String>()
+
+    /** A long library's lyrics are on disk; this keeps only what's recently been at hand. */
+    private const val MAX_CACHE_ENTRIES = 200
+    private val cache = LyricsMemoryCache(MAX_CACHE_ENTRIES) { key -> readFromDisk.remove(videoIdOfKey(key)) }
+
+    private fun videoIdOfKey(key: String): String =
+        if (key.startsWith("transcript|")) key.removePrefix("transcript|") else key.substringBefore('|')
 
     /** Lyrics saved with a download, so they show offline. */
     private fun offlineFile(videoId: String): File? = Downloads.lyricsFileFor(videoId)
@@ -86,15 +99,28 @@ object LyricsRepository {
             runCatching { json.decodeFromString(Lyrics.serializer(), f.readText()) }.getOrNull()
         }?.let { LyricsQuality.tidy(it, durationMs) }
 
+    /** The downloaded song's lyrics as plain text, for embedding in an exported copy. */
+    fun offlineText(videoId: String): String? {
+        val found = offlineFile(videoId)?.takeIf { it.exists() }?.let { f ->
+            runCatching { json.decodeFromString(Lyrics.serializer(), f.readText()) }.getOrNull()
+        } ?: return null
+        return when (found) {
+            is Lyrics.Plain -> found.text
+            is Lyrics.Synced -> found.lines.joinToString("\n") { it.text }
+        }.takeIf { it.isNotBlank() }
+    }
+
     /** Fetches and keeps the lyrics for a downloaded song; called by the download job. */
     suspend fun saveOffline(videoId: String, title: String, artist: String, durationMs: Long) {
         val f = offlineFile(videoId) ?: return
-        val found = lyricsFor(videoId, title, artist, durationMs) ?: return
+        // The offline file is this song's copy: leave it out of the launch cache and disk cache,
+        // or a whole playlist's words stay in memory after the downloads are done.
+        val found = find(videoId, title, artist, durationMs, remember = false).lyrics ?: return
         withContext(Dispatchers.IO) { runCatching { f.writeText(json.encodeToString(Lyrics.serializer(), found)) } }
     }
 
     suspend fun lyricsFor(videoId: String, title: String, artist: String, durationMs: Long): Lyrics? =
-        find(videoId, title, artist, durationMs).lyrics
+        find(videoId, title, artist, durationMs).lyrics?.credited(videoId)
 
     /**
      * Finds a song's lyrics before it plays, so they show the moment it starts. [durationMs] may
@@ -123,21 +149,26 @@ object LyricsRepository {
         val asked = android.os.SystemClock.elapsedRealtime()
         var found = find(videoId, title, artist, durationMs, videoTimed)
         Log.d("Preload", "$videoId: lyrics ${if (found.lyrics != null) "shown" else "not found"} in ${android.os.SystemClock.elapsedRealtime() - asked} ms")
-        emit(found.lyrics)
+        emit(found.lyrics?.credited(videoId))
         // Kept from before a line at a time where word sync is wanted: the sources are asked
         // again behind what's shown, for this one song as it plays, in case one has its words
         // timed by now (a source added since, a song a source has learnt). See [recheckDue].
         if (found.recheck) {
             rechecked.add(videoId)
             val again = find(videoId, title, artist, durationMs, videoTimed, fresh = true)
-            val better = rank(again.lyrics) > rank(found.lyrics)
+            val better = rank(again.lyrics) > rank(found.lyrics) ||
+                replacesUncredited(found.lyrics, again.lyrics, AppSettings.lyrics.value.chosen[videoId])
             if (again.settled) {
                 withContext(Dispatchers.IO) { LyricsDisk.markChecked(videoId) }
                 val key = found.key
                 val kept = if (better) again.lyrics else found.lyrics
                 if (key != null && kept != null) keep(videoId, key, kept)
+                // A download keeps its own copy.
+                if (found.offline && better && kept != null) withContext(Dispatchers.IO) {
+                    runCatching { offlineFile(videoId)?.writeText(json.encodeToString(Lyrics.serializer(), kept)) }
+                }
             }
-            if (better) emit(again.lyrics)
+            if (better) emit(again.lyrics?.credited(videoId))
             found = Found(if (better) again.lyrics else found.lyrics, true)
         }
         for (wait in RETRY_WAITS_MS) {
@@ -146,12 +177,21 @@ object LyricsRepository {
             val again = find(videoId, title, artist, durationMs, videoTimed)
             if (rank(again.lyrics) > rank(found.lyrics)) {
                 found = again
-                emit(again.lyrics)
+                emit(again.lyrics?.credited(videoId))
             } else {
                 found = Found(found.lyrics, again.settled)
             }
         }
     }
+
+    /**
+     * Whether [again] takes the place of [kept] that names no submitter though its source asks
+     * for one: anything as well timed that owes nobody a name. A source picked by hand for the
+     * song stays that source.
+     */
+    internal fun replacesUncredited(kept: Lyrics?, again: Lyrics?, chosen: LyricsSource?): Boolean =
+        kept != null && again != null && kept.lacksSubmitter() && !again.lacksSubmitter() &&
+            rank(again) >= rank(kept) && (chosen != LyricsSource.UNISON || again.source == UNISON_SOURCE)
 
     private val RETRY_WAITS_MS = listOf(15_000L, 45_000L)
 
@@ -169,24 +209,32 @@ object LyricsRepository {
      * What a search came to; [settled] when asking again can't do better. [recheck] when
      * it's kept lyrics that may have better since, under [key].
      */
-    private class Found(val lyrics: Lyrics?, val settled: Boolean, val recheck: Boolean = false, val key: String? = null)
+    private class Found(
+        val lyrics: Lyrics?, val settled: Boolean, val recheck: Boolean = false, val key: String? = null,
+        val offline: Boolean = false,
+    )
 
     /**
      * [fresh] passes over what's kept and keeps nothing itself: the caller compares the
-     * answer with what's kept first.
+     * answer with what's kept first. [remember] false keeps nothing either, for a caller
+     * with its own copy of the lyrics (see [saveOffline]).
      */
     private suspend fun find(
         videoId: String, title: String, credited: String, durationMs: Long,
-        videoTimed: (Lyrics) -> Lyrics = { it }, fresh: Boolean = false,
+        videoTimed: (Lyrics) -> Lyrics = { it }, fresh: Boolean = false, remember: Boolean = true,
     ): Found {
         // Songs saved before the fix carry a card's "Song" or "Video" as their artist: looked up
         // under it, the lyrics found were another song's.
         val artist = credited.takeUnless { it.trim().lowercase() in NOT_AN_ARTIST }.orEmpty()
-        withContext(Dispatchers.IO) { readOffline(videoId, durationMs) }?.let { return Found(it, true) }
+        if (!fresh) withContext(Dispatchers.IO) { readOffline(videoId, durationMs) }?.let {
+            return Found(it, true, recheck = it.lacksSubmitter() && recheckDue(videoId), offline = true)
+        }
         // A podcast episode has no lyrics anywhere, and its title can match a song's: its words are its transcript.
         if (isYouTubeId(videoId) && Podcasts.isEpisode(videoId)) return transcriptOf(videoId, durationMs)
         val settings = AppSettings.lyrics.value
         val chosen = settings.chosen[videoId]
+        val embedded = if (chosen == null && !fresh) EmbeddedLyrics.of(videoId, durationMs) else null
+        if (embedded is Lyrics.Synced || (embedded != null && !AppSettings.isOnline())) return Found(embedded, embedded is Lyrics.Synced)
         // The duration is in the key: lyrics found for one length aren't reused for another.
         val tail = "|${settings.ordered.filter { it.enabled }.joinToString(",") { it.source.name }}|${settings.preferWordSynced}|$chosen"
         val seconds = durationMs / 1000
@@ -200,7 +248,11 @@ object LyricsRepository {
         // Kept lyrics short of the sync wanted are shown, and asked again behind them when due
         // (not a source picked by hand for the song: that's the one wanted, whatever it has).
         suspend fun kept(lyrics: Lyrics, since: Boolean = false) =
-            Found(lyrics, true, recheck = chosen == null && rank(lyrics) < target && (since || recheckDue(videoId)), key = key)
+            Found(
+                lyrics, true, key = key,
+                recheck = (chosen == null && rank(lyrics) < target && (since || recheckDue(videoId))) ||
+                    (lyrics.lacksSubmitter() && recheckDue(videoId)),
+            )
         if (!fresh) {
             inMemory()?.let { return kept(it) }
             // Kept from an earlier launch (see [LyricsDisk]): read once per song a launch.
@@ -211,7 +263,9 @@ object LyricsRepository {
             // Kept before a source was added: still good to show at once. Word by word, they're
             // kept as these settings' too; short of it, the new source may have better.
             if (durationMs > 0) keptBefore(videoId, seconds, enabled.map { it.name }, settings.preferWordSynced, chosen)?.let { before ->
-                if (rank(before) >= target) keep(videoId, key, before) else cache[key] = before
+                if (remember) {
+                    if (rank(before) >= target) keep(videoId, key, before) else cache[key] = before
+                }
                 return kept(before, since = true)
             }
         }
@@ -220,7 +274,7 @@ object LyricsRepository {
         // A source picked for this song from the player goes first, on its own, as it comes.
         if (chosen != null) {
             answerOf(chosen, videoId, title, artist, durationMs).await().getOrNull()?.let { LyricsQuality.tidy(clocked(chosen, it), durationMs) }?.let { picked ->
-                if (durationMs > 0 && !fresh) keep(videoId, key, picked)
+                if (durationMs > 0 && !fresh && remember) keep(videoId, key, picked)
                 return Found(picked, true, key = key)
             }
         }
@@ -233,7 +287,7 @@ object LyricsRepository {
         suspend fun inHand(): List<LyricsQuality.Candidate> = pending.indices.mapNotNull { i ->
             val (source, answer) = pending[i]
             if (!answer.isCompleted) return@mapNotNull null
-            if (i !in vetted) vetted[i] = answer.await().getOrNull()?.let { vet(i, source, clocked(source, it), durationMs, videoId) }
+            if (i !in vetted) vetted[i] = answer.await().getOrNull()?.let { vet(i, source, clocked(source, it), durationMs, videoId, target) }
             vetted[i]
         }
         fun referencesIn(all: List<LyricsQuality.Candidate>, of: LyricsQuality.Candidate) =
@@ -292,8 +346,10 @@ object LyricsRepository {
         // Only remember answers matched on the song's length (without it any
         // version's lyrics can match, timed for another cut), and only ones
         // asking again couldn't better.
-        val settled = !failed || rank(result) >= target
-        if (result != null && durationMs > 0 && settled && !fresh) keep(videoId, key, result)
+        // LRCLIB's words while a better source was down aren't the last word either.
+        val settled = !failed || (rank(result) >= target && !(best != null && best.order >= LyricsSource.entries.size))
+        if (embedded != null && rank(result) < LINE_SYNCED) return Found(embedded, settled)
+        if (result != null && durationMs > 0 && settled && !fresh && remember) keep(videoId, key, result)
         return Found(result, settled, key = key)
     }
 
@@ -303,9 +359,8 @@ object LyricsRepository {
      * on now less the new ones. Null when nothing like that was kept.
      */
     private fun keptBefore(videoId: String, seconds: Long, enabled: List<String>, preferWordSynced: Boolean, chosen: LyricsSource?): Lyrics? =
-        cache.entries.firstNotNullOfOrNull { (k, v) ->
-            if (!k.startsWith("$videoId|")) return@firstNotNullOfOrNull null
-            v.takeIf { keptUnderEarlierSources(k.removePrefix("$videoId|"), seconds, enabled, preferWordSynced, chosen) }
+        cache.firstByKey { k ->
+            k.startsWith("$videoId|") && keptUnderEarlierSources(k.removePrefix("$videoId|"), seconds, enabled, preferWordSynced, chosen)
         }
 
     /** Whether a kept entry's key ([rest], after the song's id) is these settings' before sources were added. */
@@ -319,9 +374,6 @@ object LyricsRepository {
         return before.size < enabled.size && enabled.filter { it in before } == before
     }
 
-    /** Songs whose lyrics kept on disk were read this launch. */
-    private val readFromDisk = ConcurrentHashMap.newKeySet<String>()
-
     /** Remembers [lyrics] for this launch and the next ones (see [LyricsDisk]). */
     private fun keep(videoId: String, key: String, lyrics: Lyrics) {
         cache[key] = lyrics
@@ -330,7 +382,7 @@ object LyricsRepository {
 
     /** Whether lyrics for [videoId] are at hand, for this launch or kept from an earlier one. */
     fun readyFor(videoId: String): Boolean =
-        cache.keys.any { it.startsWith("$videoId|") } || LyricsDisk.has(videoId)
+        cache.hasKeyStartingWith("$videoId|") || LyricsDisk.has(videoId) || offlineFile(videoId)?.exists() == true
 
     /** A podcast episode's transcript (see [PodcastTranscripts]); asked again later when YouTube didn't answer. */
     private suspend fun transcriptOf(videoId: String, durationMs: Long): Found {
@@ -344,14 +396,26 @@ object LyricsRepository {
         return Found(found, answer.isSuccess)
     }
 
+    /**
+     * Where a source's answer stands between equals: its place in Settings, but LRCLIB's word
+     * timing after everyone else's. Listeners and tools make it, and it's often a third of a
+     * second out where the other sources pass on the labels' own. First in the order, it's what
+     * the listener asked for.
+     */
+    internal fun placeOf(order: Int, source: LyricsSource, lyrics: Lyrics, target: Int): Int =
+        if (communityWords(source, lyrics) && order > 0 && target == WORD_SYNCED) order + LyricsSource.entries.size else order
+
+    private fun communityWords(source: LyricsSource, lyrics: Lyrics?) = source == LyricsSource.LRCLIB && rank(lyrics) == WORD_SYNCED
+
     /** [lyrics] tidied, or null (with the reason logged) when it doesn't fit this track. */
-    private fun vet(order: Int, source: LyricsSource, lyrics: Lyrics, durationMs: Long, videoId: String): LyricsQuality.Candidate? {
+    private fun vet(order: Int, source: LyricsSource, lyrics: Lyrics, durationMs: Long, videoId: String, target: Int): LyricsQuality.Candidate? {
         val problem = problemWith(lyrics, durationMs)
         if (problem != null) {
             Log.d(TAG, "${source.label} lyrics for $videoId left out: $problem")
             return null
         }
-        return LyricsQuality.Candidate(order, source, LyricsQuality.tidy(lyrics, durationMs))
+        val tidied = LyricsQuality.tidy(lyrics, durationMs)
+        return LyricsQuality.Candidate(placeOf(order, source, tidied, target), source, tidied)
     }
 
     /** Why the automatic choice passes over [lyrics] for a track [durationMs] long; null when it doesn't. */
@@ -408,7 +472,7 @@ object LyricsRepository {
         when (source) {
             LyricsSource.LRC_RED -> LrcRed.lookup(title, artist, durationMs)
             LyricsSource.PAXSENIX -> Paxsenix.lookup(title, artist, durationMs)
-            LyricsSource.LRCLIB -> lookup(title, artist, durationMs)
+            LyricsSource.LRCLIB -> lookup(title, artist, durationMs, AppSettings.lyrics.value.preferWordSynced)
             LyricsSource.LYRICSPLUS -> LyricsPlus.lookup(title, artist, durationMs)
             LyricsSource.BETTERLYRICS -> BetterLyrics.lookup(title, artist, durationMs)
             LyricsSource.BETTERLYRICS_PORTATO -> BetterLyrics.portato(title, artist, durationMs)
@@ -421,7 +485,7 @@ object LyricsRepository {
         }?.let(LyricsQuality::unescaped)
     }
 
-    private suspend fun lookup(title: String, artist: String, durationMs: Long): Lyrics? = coroutineScope {
+    private suspend fun lookup(title: String, artist: String, durationMs: Long, wantWords: Boolean): Lyrics? = coroutineScope {
         val cleaned = TrackNameCleaner.clean(title, artist)
         val durationS = durationMs / 1000.0
 
@@ -448,8 +512,14 @@ object LyricsRepository {
         } else null
         val byFields = async(Dispatchers.IO) { runCatching { request("search", "track_name" to cleaned.title, "artist_name" to cleaned.artist) } }
         val e = exact?.await()
-        take(e?.getOrNull()?.let { toLyrics(it, durationMs) })?.let { return@coroutineScope it }
+        val matched = take(e?.getOrNull()?.let { toLyrics(it, durationMs) })
+        if (matched != null && (!wantWords || rank(matched) == WORD_SYNCED)) return@coroutineScope matched
         val f = byFields.await()
+        // The same recording is often there many times over, only some of them word by word.
+        if (wantWords) worded(f.getOrNull(), durationS, cleaned.title, cleaned.artist).firstNotNullOfOrNull { hit ->
+            take(toLyrics(hit, durationMs))?.takeIf { rank(it) == WORD_SYNCED }
+        }?.let { return@coroutineScope it }
+        if (matched != null) return@coroutineScope matched
         take(pick(f.getOrNull(), durationS, cleaned.title)?.let { toLyrics(it, durationMs) })?.let { return@coroutineScope it }
         // Both turned away rather than empty: LRCLIB is down, which the caller counts.
         if ((e == null || e.isFailure) && f.isFailure) throw f.exceptionOrNull()!!
@@ -533,11 +603,24 @@ object LyricsRepository {
             ?: near.firstOrNull { !it.str("plainLyrics").isNullOrBlank() }
     }
 
-    private fun toLyrics(obj: JsonObject, durationMs: Long): Lyrics? {
+    /** The hits with a time for each word that are this very recording ([CLOSE_S]), closest in length first; a few at most. */
+    internal fun worded(results: JsonElement?, durationS: Double, title: String, artist: String): List<JsonObject> {
+        if (durationS <= 0) return emptyList()
+        fun gap(o: JsonObject) = o.num("duration")?.let { abs(it - durationS) } ?: Double.MAX_VALUE
+        return (results as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+            .filter { (it["hasWordSync"] as? JsonPrimitive)?.booleanOrNull == true && gap(it) <= CLOSE_S }
+            .filter { LyricsQuality.sameTitle(title, it.str("trackName")) && LyricsQuality.sameArtist(artist, it.str("artistName")) }
+            .sortedBy(::gap).take(3)
+    }
+
+    internal fun toLyrics(obj: JsonObject, durationMs: Long): Lyrics? {
         if ((obj["instrumental"] as? JsonPrimitive)?.booleanOrNull == true) return null
+        val recordingMs = obj.num("duration")?.takeIf { it > 0 }?.let { (it * 1000).toLong() } ?: 0
+        if ((obj["hasWordSync"] as? JsonPrimitive)?.booleanOrNull == true) {
+            obj.str("lyricsfile")?.let(LyricsFile::parse)?.let { return Lyrics.Synced(it, "LRCLIB", recordingMs = recordingMs) }
+        }
         obj.str("syncedLyrics")?.takeIf { it.isNotBlank() }?.let { lrc ->
             val lines = LrcParser.parse(lrc, durationMs)
-            val recordingMs = obj.num("duration")?.takeIf { it > 0 }?.let { (it * 1000).toLong() } ?: 0
             if (lines.isNotEmpty()) return Lyrics.Synced(lines, "LRCLIB", recordingMs = recordingMs)
         }
         return obj.str("plainLyrics")?.takeIf { it.isNotBlank() }?.let { Lyrics.Plain(it.trim(), "LRCLIB") }

@@ -39,7 +39,7 @@ internal object PlayingHereNotice {
         val title = now?.title?.toString()?.takeIf { it.isNotBlank() }
         val artist = now?.artist?.toString()?.takeIf { it.isNotBlank() }
         val notification = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(com.beatbox.core.R.drawable.ic_stat_beatbox)
+            .setSmallIcon(com.beatbox.core.R.drawable.ic_stat_opentune)
             .setContentTitle(title ?: com.beatbox.i18n.Tr.t("Playing on this phone"))
             .setContentText(
                 listOfNotNull(artist, com.beatbox.i18n.Tr.t("Tap to show the player")).joinToString(" · "),

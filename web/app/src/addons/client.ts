@@ -4,11 +4,14 @@ import { currentConfig } from '@/config/remote';
 import { endpoint, flacInfo, manifestOf, matches, publicHttps, qualityParams, type Addon, type CatalogTrack, type Recording } from '@opentune/shared/addons';
 import { BridgeCallError } from '@opentune/shared/bridge';
 import { getBridge } from '@/extension/bridge';
+import { readStored } from '@/reco/storage';
 import { fetchPublished, isRetiredSource, mergeCatalog } from './catalog';
 import { askHost } from './hostAccess';
 import { addonDisplayName, needsVerification, verificationHeaders } from './verification';
 const KEY = 'opentune:audio-addons';
 const SAAVN_KEY = 'opentune:jiosaavn';
+const EDITED_KEY = 'opentune:audio-addons-edited';
+function readEdited(): number { try { return Number(localStorage.getItem(EDITED_KEY)) || 0; } catch { return 0; } }
 /** Twenty of the listener's own and twenty published ones at most. */
 function read(): Addon[] { try { const v = JSON.parse(localStorage.getItem(KEY) ?? '[]'); return Array.isArray(v) ? v.filter(x => typeof x?.url === 'string' && typeof x?.name === 'string').slice(0, 40) : []; } catch { return []; } }
 /** The saved list without the retired Monochrome sources, written back once when one was there. */
@@ -23,6 +26,10 @@ function readSources(): Addon[] {
 function readSaavn(): boolean { try { return localStorage.getItem(SAAVN_KEY) !== 'false'; } catch { return true; } }
 export const useAddons = create<{
   sources: Addon[]; update: (sources: Addon[]) => void; status: string; checkingVideoId: string | null;
+  /** A change the listener made (add, remove, switch, move), timed for the person's other devices. */
+  edit: (sources: Addon[]) => void;
+  /** When the listener last changed the list, by this clock; kept across visits. */
+  editedAt: number;
   /** JioSaavn's 320 kbps AAC, played while (or when no) FLAC is found. On by default, as on Android. */
   jioSaavn: boolean; setJioSaavn: (on: boolean) => void;
   /** Sources whose host the extension hasn't been allowed to reach yet, by id. */
@@ -30,6 +37,12 @@ export const useAddons = create<{
 }>(set => ({
   sources: readSources(), status: '', checkingVideoId: null, locked: [],
   update: sources => { try { localStorage.setItem(KEY, JSON.stringify(sources)); } catch { /* Kept for this session. */ } set({ sources }); },
+  editedAt: readEdited(),
+  edit: sources => {
+    const editedAt = Date.now();
+    try { localStorage.setItem(KEY, JSON.stringify(sources)); localStorage.setItem(EDITED_KEY, String(editedAt)); } catch { /* Kept for this session. */ }
+    set({ sources, editedAt });
+  },
   jioSaavn: readSaavn(),
   setJioSaavn: jioSaavn => { try { localStorage.setItem(SAAVN_KEY, String(jioSaavn)); } catch { /* Kept for this session. */ } set({ jioSaavn }); },
 }));
@@ -66,6 +79,8 @@ const corsOk = new Set<string>();
 const NO_CORS_ORIGINS = new Set([JIOSAAVN_ORIGIN]);
 /** The extension's refusal for a host it hasn't been allowed to reach. */
 const isPermission = (error: unknown) => error instanceof BridgeCallError && error.code === 'permission';
+/** An add-on finding a song's file may take 8 s itself (AuraFLAC does): it gets this much longer than a search. */
+const RESOLVE_EXTRA_MS = 4_000;
 export async function fetchJson(url: string): Promise<unknown> {
   const origin = publicHttps(url).origin;
   if ((cooldown.get(origin) ?? 0) > Date.now()) throw new Error('is rate limiting requests; it is asked again on the next song');
@@ -76,7 +91,7 @@ export async function fetchJson(url: string): Promise<unknown> {
     try {
       if (NO_CORS_ORIGINS.has(origin) || (corsBlocked.get(origin) ?? 0) > Date.now()) throw new TypeError('Blocked by CORS');
       const headers = await verificationHeaders(url);
-      const r = await fetch(url, { headers, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(currentConfig().data.network.timeoutMs) });
+      const r = await fetch(url, { headers, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(currentConfig().data.network.timeoutMs + (new URL(url).pathname.includes('/stream/') ? RESOLVE_EXTRA_MS : 0)) });
       status = r.status;
       retryAfter = r.headers.get('retry-after') ?? '';
       const reader = r.body?.getReader(); if (!reader) throw new Error('Empty response');
@@ -124,14 +139,18 @@ export class HttpError extends Error {
     super(`returned HTTP ${status}${reason ? `: ${reason}` : ''}`);
   }
 }
+export function keptForOthers(): number {
+  const kept = readStored('addons-kept');
+  return Array.isArray(kept) ? kept.filter((k) => (k as { addon?: { url?: unknown } })?.addon?.url != null).length : 0;
+}
 export async function addSource(raw: string): Promise<void> {
   const url = endpoint(raw, 'manifest.json');
   if (isRetiredSource(url)) throw new Error('BeatBox no longer offers this source');
   const manifest = manifestOf(await fetchJson(url));
-  const { sources, update } = useAddons.getState();
-  if (sources.filter(s => !s.admin).length >= 20) throw new Error('Up to 20 sources can be added');
+  const { sources, edit } = useAddons.getState();
+  if (sources.filter(s => !s.admin).length + keptForOthers() >= 20) throw new Error('Up to 20 sources can be added');
   if (sources.some(x => x.url === url)) throw new Error('This source is already added');
-  update([...sources, { id: crypto.randomUUID(), name: addonDisplayName(url, manifest.name), url, enabled: true }]);
+  edit([...sources, { id: crypto.randomUUID(), name: addonDisplayName(url, manifest.name), url, enabled: true }]);
 }
 export async function allowSource(raw: string): Promise<void> {
   const bridge = getBridge(); if (!bridge) throw new Error('Install the BeatBox extension first');

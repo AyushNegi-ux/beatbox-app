@@ -35,7 +35,6 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -43,28 +42,41 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 /**
- * The web player's "Sign in with your phone" code: `opentune://pair/web#<payload>`, the
- * payload `w1|expires|publicKey|take`. [publicKey] is a one-use P-256 key the OpenTune
+ * The web player's "Sign in with your phone" code: `opentune://pair/web?k=<secret>#<payload>`,
+ * the payload `w1|expires|publicKey|take`. [publicKey] is a one-use P-256 key the BeatBox
  * extension made for this code and keeps to itself, so what the phone seals for it opens
  * only there: not on the web page that shows the code, nor on the relays that carry it.
- * An older phone reads the payload as a TV's, finds it isn't one, and does nothing.
+ * [secret] (32 bytes, from an extension that makes one) is only ever in the code: mixed into
+ * the key, it keeps what crossed the relays sealed even from someone who later breaks P-256
+ * (see [ShareCrypto.sharedKey]). An older phone reads the payload as a TV's, finds it isn't
+ * one, and does nothing; one before the secret leaves it out, and the extension still opens it.
  */
-class WebShareOffer private constructor(val expires: Long, internal val publicKey: ByteArray, val take: Set<String>) {
+class WebShareOffer private constructor(
+    val expires: Long,
+    internal val publicKey: ByteArray,
+    val take: Set<String>,
+    internal val secret: ByteArray? = null,
+) {
     /** What the relays index the exchange by; it says nothing about the key. */
     val tag: String get() = MessageDigest.getInstance("SHA-256")
         .digest("opentune/share/${PairingCrypto.encode(publicKey)}".toByteArray(UTF_8)).toHex().take(32)
     fun valid(now: Long = System.currentTimeMillis()): Boolean = expires > now && expires - now <= 125_000
 
     companion object {
-        fun parse(payload: String, now: Long = System.currentTimeMillis()): WebShareOffer {
+        /** [secret]: the code's `k`, when it has one. */
+        fun parse(payload: String, secret: String? = null, now: Long = System.currentTimeMillis()): WebShareOffer {
             require(payload.length in 40..512)
             val fields = String(PairingCrypto.decode(payload), UTF_8).split('|')
             require(fields.size == 4 && fields[0] == "w1")
             val key = PairingCrypto.decode(fields[2])
             ShareCrypto.publicKey(key) // a point on the curve, or this throws
-            return WebShareOffer(fields[1].toLong(), key, PairingExtras.kinds(fields[3]))
+            val mixed = secret?.let { require(it.matches(SECRET)); PairingCrypto.decode(it) }
+            return WebShareOffer(fields[1].toLong(), key, PairingExtras.kinds(fields[3]), mixed)
                 .also { require(it.valid(now) && it.take.isNotEmpty()) }
         }
+
+        /** 32 bytes in base64url without padding. */
+        private val SECRET = Regex("[A-Za-z0-9_-]{43}")
     }
 }
 
@@ -73,10 +85,19 @@ class WebShareOffer private constructor(val expires: Long, internal val publicKe
  * extension (web/shared/src/share): the secret is the shared point's x, the salt the
  * extension's key then the phone's (both uncompressed), the info "OpenTune share v1". A
  * packet is nonce (12) then ciphertext and tag; "OpenTune share v1/<purpose>" is the AAD.
+ *
+ * With a secret from the scanned code ("v2"), the HKDF input is the shared x followed by that
+ * secret and the info "BeatBox share v2". The code never crosses the network, so a recording
+ * of the relays stays sealed even once P-256 falls (to a quantum computer, say); someone who
+ * only saw the code still lacks the ECDH half.
  */
 internal object ShareCrypto {
     private val random = SecureRandom()
     private const val INFO = "OpenTune share v1"
+    private const val INFO_MIXED = "BeatBox share v2"
+
+    /** A fresh secret for a code to carry (see [sharedKey]). */
+    fun codeSecret(): ByteArray = ByteArray(32).also(random::nextBytes)
 
     private val params: ECParameterSpec by lazy { (keyPair().public as ECPublicKey).params }
 
@@ -103,13 +124,17 @@ internal object ShareCrypto {
     /** For tests: a private key from its scalar. */
     fun privateKey(d: ByteArray): PrivateKey = KeyFactory.getInstance("EC").generatePrivate(ECPrivateKeySpec(BigInteger(1, d), params))
 
-    fun sharedKey(mine: PrivateKey, theirs: ByteArray, extension: ByteArray, phone: ByteArray): ByteArray {
-        val secret = KeyAgreement.getInstance("ECDH").run { init(mine); doPhase(publicKey(theirs), true); generateSecret() }
+    /** The AES key both ends arrive at; [code], the secret the scanned code carried, if it had one. */
+    fun sharedKey(mine: PrivateKey, theirs: ByteArray, extension: ByteArray, phone: ByteArray, code: ByteArray? = null): ByteArray {
+        require(code == null || code.size == 32)
+        val agreed = KeyAgreement.getInstance("ECDH").run { init(mine); doPhase(publicKey(theirs), true); generateSecret() }
+        val secret = if (code == null) agreed else agreed + code
         try {
             val prk = Mac.getInstance("HmacSHA256").run { init(SecretKeySpec(extension + phone, "HmacSHA256")); doFinal(secret) }
-            return Mac.getInstance("HmacSHA256").run { init(SecretKeySpec(prk, "HmacSHA256")); doFinal(INFO.toByteArray(UTF_8) + 1) }
+            val info = if (code == null) INFO else INFO_MIXED
+            return Mac.getInstance("HmacSHA256").run { init(SecretKeySpec(prk, "HmacSHA256")); doFinal(info.toByteArray(UTF_8) + 1) }
                 .also { prk.fill(0) }
-        } finally { secret.fill(0) }
+        } finally { agreed.fill(0); secret.fill(0) }
     }
 
     fun seal(key: ByteArray, value: ByteArray, purpose: String): ByteArray {
@@ -162,7 +187,7 @@ object WebShare {
         require(offer.valid() && !wanted.isEmpty)
         val mine = ShareCrypto.keyPair()
         val minePublic = ShareCrypto.raw(mine.public as ECPublicKey)
-        val key = ShareCrypto.sharedKey(mine.private, offer.publicKey, offer.publicKey, minePublic)
+        val key = ShareCrypto.sharedKey(mine.private, offer.publicKey, offer.publicKey, minePublic, offer.secret)
         val plain = wanted.encode()
         val sealed = try { ShareCrypto.seal(key, plain, "extras") } finally { plain.fill(0) }
         val content = buildJsonObject {
@@ -171,11 +196,7 @@ object WebShare {
             put("s", PairingCrypto.encode(sealed))
         }.toString()
         val event = NostrEvent.signed(Schnorr.newPrivateKey(), KIND, listOf(listOf("t", offer.tag)), content)
-        val filter = buildJsonObject {
-            put("kinds", JsonArray(listOf(JsonPrimitive(KIND))))
-            put("#t", JsonArray(listOf(JsonPrimitive(offer.tag))))
-            put("since", System.currentTimeMillis() / 1000 - 10)
-        }
+        val filter = com.beatbox.data.together.liveFilter(KIND, listOf(offer.tag))
         val pool = transport(filter)
         val sent = AtomicBoolean(false)
         try {

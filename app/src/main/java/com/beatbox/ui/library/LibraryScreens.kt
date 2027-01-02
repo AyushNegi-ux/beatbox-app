@@ -73,16 +73,16 @@ import androidx.compose.ui.res.vectorResource
 import com.beatbox.ui.theme.AppIcons
 
 @Composable
-internal fun PlayButtons(onPlay: () -> Unit, onShuffle: () -> Unit, modifier: Modifier = Modifier, compact: Boolean = false, onSmartShuffle: (() -> Unit)? = null, showPause: Boolean = false, onToggle: (() -> Unit)? = null, busy: Boolean = false) {
+internal fun PlayButtons(onPlay: () -> Unit, onShuffle: (() -> Unit)?, modifier: Modifier = Modifier, compact: Boolean = false, onSmartShuffle: (() -> Unit)? = null, showPause: Boolean = false, onToggle: (() -> Unit)? = null, busy: Boolean = false) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (compact) {
-            ShuffleButton(onShuffle, onSmartShuffle, compact = true)
+            if (onShuffle != null) ShuffleButton(onShuffle, onSmartShuffle, compact = true)
             GlassIconButton(ImageVector.vectorResource(if (showPause) AppIcons.Pause else AppIcons.PlayArrow), if (showPause) "Pause" else "Play", if (busy) ({}) else (onToggle ?: onPlay), size = 44.dp)
         } else {
             Button(onClick = onToggle ?: onPlay, enabled = !busy, modifier = Modifier.weight(1f).height(52.dp)) {
                 Icon(ImageVector.vectorResource(if (showPause) AppIcons.Pause else AppIcons.PlayArrow), null); Spacer(Modifier.width(8.dp)); Text(com.beatbox.ui.theme.tr(if (showPause) "Pause" else "Play"))
             }
-            ShuffleButton(onShuffle, onSmartShuffle, Modifier.weight(1f))
+            if (onShuffle != null) ShuffleButton(onShuffle, onSmartShuffle, Modifier.weight(1f))
         }
     }
 }
@@ -144,8 +144,9 @@ fun LocalMusicScreen(contentPadding: PaddingValues, actions: SongActions, onBack
     val search = remember { com.beatbox.ui.browse.PlaylistSearch() }
     val searching = search.open
     val query = search.query
-    // The page opens newest first: the order the sort menu calls Recently added.
-    var order by remember { mutableStateOf(com.beatbox.ui.browse.ListOrder.RECENT) }
+    // The page opens newest first until an order is picked, which it then keeps.
+    val orderKey = "local"
+    var order by com.beatbox.ui.browse.rememberListOrder(orderKey, com.beatbox.ui.browse.ListOrder.RECENT)
     var sortOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -205,7 +206,7 @@ fun LocalMusicScreen(contentPadding: PaddingValues, actions: SongActions, onBack
                                     }
                                     Box {
                                         IconButton(onClick = { sortOpen = true }) { Icon(ImageVector.vectorResource(AppIcons.Sort), "Sort") }
-                                        com.beatbox.ui.browse.ListSortMenu(sortOpen, order, onPick = { order = it; sortOpen = false }, onDismiss = { sortOpen = false })
+                                        com.beatbox.ui.browse.ListSortMenu(sortOpen, order, orderKey = orderKey, onPick = { order = it; sortOpen = false }, onDismiss = { sortOpen = false })
                                     }
                                     IconButton(onClick = { moreOpen = true }) { Icon(ImageVector.vectorResource(AppIcons.MoreHoriz), "More") }
                                 }
@@ -215,7 +216,7 @@ fun LocalMusicScreen(contentPadding: PaddingValues, actions: SongActions, onBack
                     com.beatbox.ui.components.SongSelectionBar(
                         selection,
                         rows = selectionRows,
-                        onAddToQueue = { picked -> picked.forEach(actions.addToQueue) },
+                        onAddToQueue = { picked -> actions.addAllToQueue(picked) },
                         modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter),
                     )
                 }) {
@@ -441,11 +442,11 @@ private fun LocalMusicMoreSheet(
         Column {
             com.beatbox.ui.components.MenuRow(ImageVector.vectorResource(AppIcons.PlaylistPlay), "Play next") {
                 close()
-                songs.asReversed().forEach(actions.playNext)
+                actions.playNextAll(songs)
             }
             com.beatbox.ui.components.MenuRow(ImageVector.vectorResource(AppIcons.QueueMusic), "Add to queue") {
                 close()
-                songs.forEach(actions.addToQueue)
+                actions.addAllToQueue(songs)
             }
             com.beatbox.ui.components.MenuRow(ImageVector.vectorResource(AppIcons.Share), "Share") {
                 close()

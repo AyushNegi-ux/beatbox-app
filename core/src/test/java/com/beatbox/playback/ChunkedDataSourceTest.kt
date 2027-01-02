@@ -99,17 +99,34 @@ class ChunkedDataSourceTest {
         org.junit.Assert.assertTrue(refused.message!!.contains("changed length"))
     }
 
+    /** Media3 closes a source whose open failed and tries it again: an unclosed DefaultDataSource refuses that. */
+    @Test fun aFailedPieceCanBeTriedAgain() {
+        for (failing in 1..2) {
+            val server = Server(file)
+            var opens = 0
+            var open = false
+            val strict = object : DataSource by server {
+                override fun getResponseHeaders() = server.responseHeaders
+                override fun open(dataSpec: DataSpec): Long {
+                    check(!open) { "Opened again without being closed" }
+                    open = true
+                    if (++opens == failing) throw java.io.IOException("Connection lost")
+                    return server.open(dataSpec)
+                }
+                override fun close() { open = false }
+            }
+            val pieces = ChunkedDataSource(strict, chunkBytes = 3_000) { true }
+            val spec = DataSpec(Uri.parse("opentune://track/x"))
+            org.junit.Assert.assertThrows(java.io.IOException::class.java) { readAll(pieces, spec) }
+            pieces.close()
+            assertArrayEquals(file, readAll(pieces, spec))
+        }
+    }
+
     @Test fun requestsNotChosenGoStraightThrough() {
         val server = Server(file)
         val pieces = ChunkedDataSource(server, chunkBytes = 3_000) { false }
         assertArrayEquals(file, readAll(pieces, DataSpec(Uri.parse("opentune://track/x"))))
         assertEquals(listOf(0L to C.LENGTH_UNSET.toLong()), server.asked)
-    }
-
-    @Test fun adaptiveVideoOnlyAndExternalStreamsUseBoundedChunks() {
-        org.junit.Assert.assertTrue(shouldChunkStream(videoOnlyUri("abc")))
-        org.junit.Assert.assertTrue(shouldChunkStream(videoOnlyUri("abc", step = 1, height = 720)))
-        org.junit.Assert.assertTrue(shouldChunkStream(externalStreamUri("abc", "saavn")))
-        org.junit.Assert.assertFalse(shouldChunkStream(trackUri("abc")))
     }
 }

@@ -113,7 +113,7 @@ object ShareCard {
     val saveNeedsPermission get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
 
     /**
-     * Writes [bitmap] as a PNG to Pictures/NepTune, where the gallery finds
+     * Writes [bitmap] as a PNG to Pictures/BeatBox, where the gallery finds
      * it. From Android 10 this goes through MediaStore with no permission;
      * before that it needs WRITE_EXTERNAL_STORAGE, which the caller asks for.
      */
@@ -144,7 +144,7 @@ object ShareCard {
 
     /**
      * What the media store is told about a picture saved as [fileName]: a PNG, and from
-     * Android 10 ([sdk] 29) its folder, Pictures/NepTune, held back from other apps until written.
+     * Android 10 ([sdk] 29) its folder, Pictures/BeatBox, held back from other apps until written.
      */
     internal fun pictureValues(fileName: String, sdk: Int): ContentValues = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
@@ -332,7 +332,7 @@ object ShareCard {
     internal fun brandWidth(height: Float): Float = height * MARK_ASPECT + height * 0.35f + brandPaint(height, Color.WHITE).measureText(BRAND)
 
     /**
-     * The OpenTune mark and name, [height] tall, ending at [right] and centred
+     * The BeatBox mark and name, [height] tall, ending at [right] and centred
      * on [centerY], in [colour]. On every card, so a shared picture says where it's from.
      */
     internal fun drawBrand(c: Canvas, right: Float, centerY: Float, height: Float, colour: Int) {

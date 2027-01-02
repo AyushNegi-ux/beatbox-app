@@ -84,11 +84,12 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize|stateAlwaysHidden"
-            android:theme="@style/Theme.BeatBox"
+            android:theme="@style/Theme.BeatBox.Starting"
             android:supportsPictureInPicture="true"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout">
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density|fontScale|keyboardHidden|locale|layoutDirection">
             <!-- Turning, folding, unfolding and resizing the window are handled by the
                  Compose UI, which picks its layout from the window's size, so pages,
                  scroll positions and the player stay as they were rather than the
@@ -188,6 +189,7 @@
 
         <!-- MainActivity stays enabled for links, notifications and TV; only launcher aliases change. -->
         <activity-alias android:name=".icon.Classic" android:targetActivity=".MainActivity"
+            android:theme="@style/Theme.BeatBox.Starting.Classic"
             android:enabled="true" android:exported="true"
             android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:label="@string/app_name">
             <intent-filter>
@@ -196,6 +198,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".icon.Midnight" android:targetActivity=".MainActivity"
+            android:theme="@style/Theme.BeatBox.Starting.Midnight"
             android:enabled="false" android:exported="true"
             android:icon="@mipmap/ic_launcher_midnight" android:roundIcon="@mipmap/ic_launcher_midnight" android:label="@string/app_name">
             <intent-filter>
@@ -204,6 +207,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".icon.Pearl" android:targetActivity=".MainActivity"
+            android:theme="@style/Theme.BeatBox.Starting.Pearl"
             android:enabled="false" android:exported="true"
             android:icon="@mipmap/ic_launcher_pearl" android:roundIcon="@mipmap/ic_launcher_pearl" android:label="@string/app_name">
             <intent-filter>
@@ -212,6 +216,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".icon.Rose" android:targetActivity=".MainActivity"
+            android:theme="@style/Theme.BeatBox.Starting.Rose"
             android:enabled="false" android:exported="true"
             android:icon="@mipmap/ic_launcher_rose" android:roundIcon="@mipmap/ic_launcher_rose" android:label="@string/app_name">
             <intent-filter>
@@ -220,6 +225,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".icon.Ocean" android:targetActivity=".MainActivity"
+            android:theme="@style/Theme.BeatBox.Starting.Ocean"
             android:enabled="false" android:exported="true"
             android:icon="@mipmap/ic_launcher_ocean" android:roundIcon="@mipmap/ic_launcher_ocean" android:label="@string/app_name">
             <intent-filter>
@@ -228,6 +234,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".icon.Aurora" android:targetActivity=".MainActivity"
+            android:theme="@style/Theme.BeatBox.Starting.Aurora"
             android:enabled="false" android:exported="true"
             android:icon="@mipmap/ic_launcher_aurora" android:roundIcon="@mipmap/ic_launcher_aurora" android:label="@string/app_name">
             <intent-filter>
@@ -236,6 +243,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".icon.Gold" android:targetActivity=".MainActivity"
+            android:theme="@style/Theme.BeatBox.Starting.Gold"
             android:enabled="false" android:exported="true"
             android:icon="@mipmap/ic_launcher_gold" android:roundIcon="@mipmap/ic_launcher_gold" android:label="@string/app_name">
             <intent-filter>
@@ -244,8 +252,28 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".icon.Neon" android:targetActivity=".MainActivity"
+            android:theme="@style/Theme.BeatBox.Starting.Neon"
             android:enabled="false" android:exported="true"
             android:icon="@mipmap/ic_launcher_neon" android:roundIcon="@mipmap/ic_launcher_neon" android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <!-- The icon through the year (SeasonalIcon): snow in winter, fire the rest of it. -->
+        <activity-alias android:name=".icon.Snow" android:targetActivity=".MainActivity"
+            android:theme="@style/Theme.BeatBox.Starting.Snow"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/ic_launcher_snow" android:roundIcon="@mipmap/ic_launcher_snow" android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".icon.Fire" android:targetActivity=".MainActivity"
+            android:theme="@style/Theme.BeatBox.Starting.Fire"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/ic_launcher_fire" android:roundIcon="@mipmap/ic_launcher_fire" android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -256,6 +284,7 @@
              launcher icon after the update; the app moves it to Classic when it next starts
              (retireAppIcons in AppIconDialog.kt). -->
         <activity-alias android:name=".icon.Kitty" android:targetActivity=".MainActivity"
+            android:theme="@style/Theme.BeatBox.Starting.Classic"
             android:enabled="false" android:exported="true"
             android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:label="@string/app_name">
             <intent-filter>
@@ -264,6 +293,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".icon.Sleepy" android:targetActivity=".MainActivity"
+            android:theme="@style/Theme.BeatBox.Starting.Classic"
             android:enabled="false" android:exported="true"
             android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:label="@string/app_name">
             <intent-filter>
@@ -272,6 +302,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".icon.Chef" android:targetActivity=".MainActivity"
+            android:theme="@style/Theme.BeatBox.Starting.Classic"
             android:enabled="false" android:exported="true"
             android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:label="@string/app_name">
             <intent-filter>
@@ -280,6 +311,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".icon.Bunny" android:targetActivity=".MainActivity"
+            android:theme="@style/Theme.BeatBox.Starting.Classic"
             android:enabled="false" android:exported="true"
             android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:label="@string/app_name">
             <intent-filter>
@@ -288,6 +320,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".icon.Skull" android:targetActivity=".MainActivity"
+            android:theme="@style/Theme.BeatBox.Starting.Classic"
             android:enabled="false" android:exported="true"
             android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:label="@string/app_name">
             <intent-filter>
@@ -296,6 +329,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".icon.Ember" android:targetActivity=".MainActivity"
+            android:theme="@style/Theme.BeatBox.Starting.Classic"
             android:enabled="false" android:exported="true"
             android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:label="@string/app_name">
             <intent-filter>
@@ -341,6 +375,12 @@
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
+        <meta-data
+            android:name="com.google.android.gms.car.application.theme"
+            android:resource="@style/Theme.BeatBox.Car" />
+        <meta-data
+            android:name="androidx.car.app.TintableAttributionIcon"
+            android:resource="@drawable/ic_stat_opentune" />
 
         <!-- Exportify in its own screen, for "Export from Spotify". -->
         <activity
@@ -435,7 +475,7 @@
         <service
             android:name=".widget.RecognizeTileService"
             android:exported="true"
-            android:icon="@drawable/ic_recognize"
+            android:icon="@drawable/symbol_graphic_eq_rounded"
             android:label="@string/recognize_label"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

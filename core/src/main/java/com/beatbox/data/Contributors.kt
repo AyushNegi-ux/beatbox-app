@@ -21,7 +21,7 @@ object Contributors {
     data class Person(val name: String, val avatarUrl: String, val profileUrl: String, val contributions: Int)
 
     private const val API = "https://api.github.com/repos/AyushNegi-ux/beatbox-app/contributors?per_page=100"
-    private val EXCLUDED = setOf("ayushnegi-ux", "codex", "claude")
+    private val EXCLUDED = setOf("AyushNegi-ux", "justshivv", "aerluc", "codex", "claude")
 
     /** The last good read this session; a failed read is never kept. */
     @Volatile private var cache: List<Person>? = null

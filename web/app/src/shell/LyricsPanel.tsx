@@ -2,15 +2,16 @@
 import '@uimaxbai/am-lyrics/am-lyrics.js';
 import { isDesktop } from '@/desktop/desktop';
 import { Check, ChevronDown, Loader2, Minus, Settings2 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { useCanvas } from '@/data/spotify/canvas';
 import { getBridge } from '@/extension/bridge';
 import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
 import { LyricClock } from '@/lyrics/clock';
 import { RemoteLyricFollower } from '@/lyrics/remoteFollow';
 import { onUngrantedChange, ungrantedOrigins } from '@/lyrics/http';
+import type { LyricsCredit } from '@/lyrics/parse';
 import type { SourceState } from '@/lyrics/repository';
-import { enabledSources } from '@/lyrics/settings';
+import { enabledSources, useLyricsSettings } from '@/lyrics/settings';
 import { sourceById, type LyricsSourceId } from '@/lyrics/sources';
 import { useLyrics, useLyricsUi } from '@/lyrics/useLyrics';
 import { seekRemote, useControlling } from '@/connect/connect';
@@ -26,6 +27,7 @@ type AmLyricsElement = HTMLElement & {
   autoScroll: boolean;
   highlightColor: string;
   fontFamily?: string;
+  translationLanguage: string;
   updateComplete?: Promise<unknown>;
 };
 
@@ -38,7 +40,10 @@ type AmLyricsElement = HTMLElement & {
 const HIDE_FOOTER = '.lyrics-footer { visibility: hidden !important; pointer-events: none !important; }';
 
 /** The phone's lyric typeface (@font-face in styles/global.css), then the app's. */
-const LYRIC_FONT = "'DM Sans', 'DM Sans', system-ui, sans-serif";
+const LYRIC_FONT = "'Outfit', system-ui, sans-serif";
+
+/** How long CanvasBackdrop takes to fade in; the on-dark palette waits for it. */
+const CANVAS_FADE_MS = 600;
 
 let lyricFont: Promise<void> | null = null;
 let lyricFontLoaded = false;
@@ -92,16 +97,36 @@ const FULL_SIZE =
   ' --lyrics-scroll-padding-top: 30%; --am-lyrics-inline-padding: 0px; }';
 
 /**
+ * Parts of am-lyrics' chrome and fallback text carry their own hardcoded white
+ * (#ffffff80, #ffffff4d, #aaa), which vanishes on the light side panel. Drive
+ * them from its palette variables instead, so they follow the theme and the
+ * on-dark palette over a Canvas or in full screen.
+ */
+const THEME_CHROME =
+  '.no-lyrics, .lyrics-footer.active { color: var(--lyplus-text-secondary); }' +
+  '.lyrics-header .download-button, .format-select, .source-switch-btn {' +
+  ' color: color-mix(in srgb, var(--lyplus-text-primary) 62%, transparent); }' +
+  '.lyrics-header .download-button:hover, .lyrics-header .download-button.active,' +
+  '.format-select:hover { color: var(--lyplus-text-primary); }' +
+  '.format-select, .source-switch-btn {' +
+  ' background-color: color-mix(in srgb, var(--lyplus-text-primary) 6%, transparent); }' +
+  '.format-select {' +
+  ' border-color: color-mix(in srgb, var(--lyplus-text-primary) 30%, transparent); }' +
+  '.format-select:hover {' +
+  ' border-color: color-mix(in srgb, var(--lyplus-text-primary) 50%, transparent); }';
+
+/**
  * am-lyrics, exactly as it is, fed our TTML and a steered clock (prompt §10.2).
  * The clock reads the media time each frame, stamps the reading with when it
  * was taken, and is told about every seek and track change: the "lyric clock
  * dates readings by sample time" lesson. No React state per frame: the time is
  * written straight onto the element.
  */
-function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
+function LyricsView({ ttml, full, onDark }: { ttml: string; full: boolean; onDark: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const element = useRef<AmLyricsElement | null>(null);
   const deck = usePlayer((s) => s.deck);
+  const translateTo = useLyricsSettings((s) => s.translateTo);
   const videoId = useShownNowPlaying()?.videoId;
   // The person's other device playing (Connect): the lines follow its position, and a click seeks it.
   const remote = useControlling();
@@ -118,9 +143,12 @@ function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
     el.ttml = ttml;
     el.interpolate = true;
     el.autoScroll = true;
-    el.highlightColor = '#ffffff';
+    // am-lyrics derives its whole lyric palette from --am-lyrics-highlight-color;
+    // the host wrapper sets it to the app's primary text token, or its on-dark
+    // token over a Canvas.
+    el.highlightColor = 'var(--systemPrimary)';
     el.fontFamily = LYRIC_FONT;
-    el.className = 'block min-h-0 flex-1 overflow-hidden [--am-lyrics-highlight-color:#fff]';
+    el.className = 'block min-h-0 flex-1 overflow-hidden';
     el.toggleAttribute('data-full', full);
     const onLineClick = (event: Event) => {
       const timestamp = (event as CustomEvent<{ timestamp: number }>).detail?.timestamp;
@@ -136,7 +164,7 @@ function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
       const root = el.shadowRoot;
       if (!root) return;
       const sheet = new CSSStyleSheet();
-      sheet.replaceSync(HIDE_FOOTER + FAR_LINES + FULL_SIZE);
+      sheet.replaceSync(HIDE_FOOTER + FAR_LINES + FULL_SIZE + THEME_CHROME);
       root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
       // The full-screen column fades its top edge, but am-lyrics' toolbar
       // (romanize, translate, download) sits at the top of the same scroller
@@ -162,6 +190,10 @@ function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
   useEffect(() => {
     if (element.current && element.current.ttml !== ttml) element.current.ttml = ttml;
   }, [ttml]);
+
+  useEffect(() => {
+    if (element.current) element.current.translationLanguage = translateTo;
+  }, [translateTo]);
 
   useEffect(() => {
     const el = element.current;
@@ -265,6 +297,8 @@ function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
     };
   }, [deck, videoId, ttml, far]);
 
+  // The wrapper carries am-lyrics' text palette, so a Canvas backdrop (dark in
+  // either appearance) can switch the lyrics to the on-dark colour live.
   // am-lyrics renders and scrolls itself; it only needs the space. Full screen fades it out at the top and bottom.
   return (
     <div
@@ -274,6 +308,7 @@ function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
           ? 'flex min-h-0 flex-1 [mask-image:linear-gradient(180deg,transparent,#000_var(--lyrics-top-fade,0px),#000_50%,transparent)]'
           : 'flex min-h-0 flex-1'
       }
+      style={{ '--am-lyrics-highlight-color': onDark ? 'var(--systemPrimary-onDark)' : 'var(--systemPrimary)' } as CSSProperties}
     />
   );
 }
@@ -321,7 +356,7 @@ function useUngranted(): string[] {
 const NO_STATES: Partial<Record<LyricsSourceId, SourceState>> = {};
 
 /** The provider picker: which provider these lyrics are from, and the others' answers for this track. */
-function ProviderPicker({ current, full }: { current: LyricsSourceId | null; full: boolean }) {
+function ProviderPicker({ current, full, onDark }: { current: LyricsSourceId | null; full: boolean; onDark: boolean }) {
   const videoId = useShownNowPlaying()?.videoId ?? '';
   const states = useLyricsUi((s) => s.states[videoId]) ?? NO_STATES;
   const picked = useLyricsUi((s) => s.picked[videoId]);
@@ -330,6 +365,7 @@ function ProviderPicker({ current, full }: { current: LyricsSourceId | null; ful
   const [settings, setSettings] = useState(false);
   const close = useCallback(() => setAnchor(null), []);
   const label = current ? sourceById(current)?.label : 'Lyrics';
+  const chrome = onDark ? 'text-secondary-on-dark hover:bg-[#ffffff1a]' : 'text-secondary hover:bg-quinary';
 
   return (
     // In full screen the picker sits quietly above the lines, shown on hover.
@@ -341,7 +377,7 @@ function ProviderPicker({ current, full }: { current: LyricsSourceId | null; ful
       }
     >
       <button
-        className="inline-flex items-center gap-1 rounded-[8px] px-2 py-1 type-callout-emphasized text-secondary hover:bg-quinary"
+        className={`inline-flex items-center gap-1 rounded-[8px] px-2 py-1 type-callout-emphasized ${chrome}`}
         aria-haspopup="menu"
         onClick={(e) => setAnchor(e.currentTarget)}
       >
@@ -349,7 +385,7 @@ function ProviderPicker({ current, full }: { current: LyricsSourceId | null; ful
         <ChevronDown size={14} />
       </button>
       <button
-        className="grid size-7 place-items-center rounded-[8px] text-secondary hover:bg-quinary"
+        className={`grid size-7 place-items-center rounded-[8px] ${chrome}`}
         aria-label="Lyric settings"
         onClick={() => setSettings(true)}
       >
@@ -420,11 +456,17 @@ function PermissionNotice({ origins }: { origins: string[] }) {
  * what keeps a blurred, playing video cheap. The 5% overscan on each side
  * keeps the soft edges out of view.
  */
-function CanvasBackdrop({ url }: { url: string }) {
+function CanvasBackdrop({
+  url,
+  ready,
+  onReadyChange,
+}: {
+  url: string;
+  ready: boolean;
+  onReadyChange: (ready: boolean) => void;
+}) {
   const video = useRef<HTMLVideoElement>(null);
-  const [ready, setReady] = useState(false);
   const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
-  useEffect(() => setReady(false), [url]);
   useEffect(() => {
     const el = video.current;
     if (!el || !ready) return;
@@ -435,7 +477,8 @@ function CanvasBackdrop({ url }: { url: string }) {
     <video
       ref={video}
       key={url}
-      className="absolute top-[-5%] left-[-5%] -z-1 size-[27.5%] origin-[0_0] scale-400 object-cover opacity-0 blur-[3px] transition-opacity duration-600 [mask-image:linear-gradient(to_bottom,rgb(0_0_0/1),rgb(0_0_0/0.85))] data-ready:opacity-85"
+      className="absolute top-[-5%] left-[-5%] -z-1 size-[27.5%] origin-[0_0] scale-400 object-cover opacity-0 blur-[3px] transition-opacity [mask-image:linear-gradient(to_bottom,rgb(0_0_0/1),rgb(0_0_0/0.85))] data-ready:opacity-85"
+      style={{ transitionDuration: `${CANVAS_FADE_MS}ms` }}
       data-ready={ready || undefined}
       src={url}
       muted
@@ -443,8 +486,8 @@ function CanvasBackdrop({ url }: { url: string }) {
       playsInline
       preload="auto"
       aria-hidden="true"
-      onCanPlay={() => setReady(true)}
-      onError={() => setReady(false)}
+      onCanPlay={() => onReadyChange(true)}
+      onError={() => onReadyChange(false)}
     />
   );
 }
@@ -454,6 +497,21 @@ const panel = 'group/panel relative isolate flex min-h-0 flex-1 flex-col overflo
 // The full-screen player's column (report §7): lines 26px, then 30px from 980px, 36px from 1320px and 42px from 1680px.
 const fullSizes =
   '[--opentune-lyric-size:26px] min-[980px]:[--opentune-lyric-size:30px] min-[1320px]:[--opentune-lyric-size:36px] min-[1680px]:[--opentune-lyric-size:42px]';
+
+/** Unison asks for a link to the song there and one to who submitted its lyrics. */
+function UnisonCredit({ credit }: { credit: LyricsCredit }) {
+  const link = (text: string, url: string) => (
+    <a className="underline hover:text-primary" href={url} target="_blank" rel="noreferrer">
+      {text}
+    </a>
+  );
+  return (
+    <p className="relative flex shrink-0 flex-wrap justify-center gap-x-3 px-4 py-1 text-center type-[400_12px/16px] text-secondary">
+      {link('Lyrics from Unison', credit.songUrl)}
+      {credit.submitter && credit.submitterUrl && link(`submitted by ${credit.submitter}`, credit.submitterUrl)}
+    </p>
+  );
+}
 
 /**
  * The lyrics, with their provider picker and empty states: the side panel
@@ -465,9 +523,29 @@ export function LyricsPanel({ variant = 'panel' }: { variant?: 'panel' | 'full' 
   const hasTrack = useShownNowPlaying() !== null;
   const ungranted = useUngranted();
   const canvas = useCanvas();
+  const [readyCanvas, setReadyCanvas] = useState<string | null>(null);
+  const [darkCanvas, setDarkCanvas] = useState<string | null>(null);
   const fontReady = useLyricFont();
   const result = lyrics.data;
   const full = variant === 'full';
+  // CanvasBackdrop is a mostly dark video behind the lines once it can play,
+  // even in light mode.
+  const hasCanvas = !!canvas && variant === 'panel';
+  const videoReady = hasCanvas && readyCanvas === canvas;
+  useEffect(() => {
+    setReadyCanvas(null);
+    setDarkCanvas(null);
+  }, [canvas]);
+  useEffect(() => {
+    if (!videoReady || !canvas) {
+      setDarkCanvas(null);
+      return;
+    }
+    // Wait for the video's fade-in before switching the text and chrome to white.
+    const timer = setTimeout(() => setDarkCanvas(canvas), CANVAS_FADE_MS);
+    return () => clearTimeout(timer);
+  }, [videoReady, canvas]);
+  const canvasShowing = hasCanvas && darkCanvas === canvas;
   const empty = full
     ? 'flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center type-title-3 text-secondary'
     : 'flex flex-1 flex-col items-center justify-center gap-2 px-6 pb-20 text-center type-[400_12px/16px] text-secondary';
@@ -475,8 +553,14 @@ export function LyricsPanel({ variant = 'panel' }: { variant?: 'panel' | 'full' 
 
   return (
     <div className={full ? `${panel} ${fullSizes}` : panel}>
-      {canvas && variant === 'panel' && <CanvasBackdrop url={canvas} />}
-      <ProviderPicker current={result?.source ?? null} full={full} />
+      {hasCanvas && canvas && (
+        <CanvasBackdrop
+          url={canvas}
+          ready={videoReady}
+          onReadyChange={(ready) => setReadyCanvas(ready ? canvas : null)}
+        />
+      )}
+      <ProviderPicker current={result?.source ?? null} full={full} onDark={canvasShowing} />
       {/* Only worth raising when nothing was found: then the hosts behind the extension might have it. */}
       {/* The desktop app has no permission to ask for: it reaches its lyric providers as they are. */}
       {ungranted.length > 0 && !isDesktop && !result && !lyrics.isFetching && <PermissionNotice origins={ungranted} />}
@@ -490,7 +574,10 @@ export function LyricsPanel({ variant = 'panel' }: { variant?: 'panel' | 'full' 
           <Loader2 size={20} className="animate-spin" />
         </div>
       ) : result ? (
-        <LyricsView ttml={result.ttml} full={full} />
+        <>
+          <LyricsView ttml={result.ttml} full={full} onDark={canvasShowing} />
+          {result.credit && <UnisonCredit credit={result.credit} />}
+        </>
       ) : (
         <div className={empty}>
           <p className={emptyTitle}>No lyrics available</p>

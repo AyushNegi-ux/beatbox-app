@@ -4,7 +4,7 @@ package com.beatbox.playback
  * Whether to play again after another app took the sound for good (issue #142).
  *
  * A Reel, a Short or another player asks for the audio permanently, so Android
- * pauses OpenTune with a full focus loss and never hands the focus back: unlike
+ * pauses BeatBox with a full focus loss and never hands the focus back: unlike
  * a notification or a call, nothing says when the other app is done. So, with
  * the setting on, a pause of that kind is remembered, and once no other app is
  * playing sound (and no call is going on) for a moment, playback carries on.

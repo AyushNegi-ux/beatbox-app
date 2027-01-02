@@ -1,7 +1,7 @@
 import type { Bridge } from '@opentune/shared/bridge';
 import { SHARE_KIND, shareLink, sharePacketOf, shareTag } from '@opentune/shared/share';
 import { newPrivateKey } from '@/together/crypto';
-import { RelayPool, signedEvent, type NostrEvent } from '@/together/nostr';
+import { liveFilter, RelayPool, signedEvent, type NostrEvent } from '@/together/nostr';
 import { RELAYS, type TransportFactory } from '@/together/session';
 
 /**
@@ -84,7 +84,7 @@ export function startPhoneSignIn(
     if (!offer.access) return show({ step: 'access' });
     const tag = await shareTag(offer.publicKey);
     if (stopped) return;
-    const filter = { kinds: [SHARE_KIND], '#t': [tag], since: Math.floor(Date.now() / 1000) - 10 };
+    const filter = liveFilter(SHARE_KIND, [tag]);
     pool = transport(
       filter,
       (event) => {
@@ -116,7 +116,7 @@ export function startPhoneSignIn(
       () => undefined,
     );
     pool.start();
-    show({ step: 'code', link: shareLink(offer.publicKey, offer.expires, ['discord']), expires: offer.expires });
+    show({ step: 'code', link: shareLink(offer.publicKey, offer.expires, ['discord'], offer.secret), expires: offer.expires });
     later(Math.max(0, offer.expires - Date.now()), () => {
       if (done) return;
       show({ step: 'expired' });

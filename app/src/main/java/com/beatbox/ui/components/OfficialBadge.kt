@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * The OFFICIAL pill beside a source's name, in the same shape as the Admin
- * pill on the sources page. Only ever shown for AerTune itself, which the
+ * pill on the sources page. Only ever shown for AuraFLAC itself, which the
  * caller proves by its origin (see FirstPartyAddonAuth.isAerTune) — never
  * for a source that merely calls itself by that name.
  */

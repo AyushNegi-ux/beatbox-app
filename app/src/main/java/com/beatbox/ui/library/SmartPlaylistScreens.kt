@@ -127,7 +127,7 @@ private fun rememberSmartFacts(): SmartPlaylists.Facts? {
         // Only finished downloads count, so one on its way (whose progress ticks many times
         // a second) doesn't work the whole list out again with every tick.
         val finished = Downloads.entries
-            .map { all -> all.filterValues { it.state == com.beatbox.data.download.DownloadState.DONE } }
+            .map { all -> all.filterValues { it.state == com.beatbox.data.download.DownloadState.DONE && !com.beatbox.data.download.isSpoken(it) } }
             .distinctUntilChanged()
         combine(History.records, LibraryStore.liked, finished, LibraryStore.playlists) { h, l, d, p ->
             SmartPlaylists.Facts(h, l, d, p)
@@ -360,7 +360,8 @@ internal fun SmartPlaylistPage(
     onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
-    val songs = remember(refs) { refs.orEmpty().map { it.toSong() } }
+    val hideExplicit = com.beatbox.data.settings.AppSettings.library.collectAsState().value.hideExplicit
+    val songs = remember(refs, hideExplicit) { refs.orEmpty().map { it.toSong() }.filterNot { hideExplicit && it.isExplicit == true } }
     val keys = remember(songs) { songKeys(songs) }
     val listState = rememberLazyListState()
     val band = com.beatbox.ui.components.rememberRubberBand()
@@ -410,7 +411,7 @@ internal fun SmartPlaylistPage(
                 com.beatbox.ui.components.SongSelectionBar(
                     selection,
                     rows = songs.map { it.videoId to it },
-                    onAddToQueue = { picked -> picked.forEach(actions.addToQueue) },
+                    onAddToQueue = { picked -> actions.addAllToQueue(picked) },
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
             }) {
@@ -636,8 +637,8 @@ private fun SmartMoreSheet(
         Column {
             com.beatbox.ui.components.MenuRow(ImageVector.vectorResource(AppIcons.Tune), "Edit rules") { close(onEdit) }
             if (songs.isNotEmpty()) {
-                com.beatbox.ui.components.MenuRow(ImageVector.vectorResource(AppIcons.PlaylistPlay), "Play next") { close { songs.asReversed().forEach(actions.playNext) } }
-                com.beatbox.ui.components.MenuRow(ImageVector.vectorResource(AppIcons.QueueMusic), "Add to queue") { close { songs.forEach(actions.addToQueue) } }
+                com.beatbox.ui.components.MenuRow(ImageVector.vectorResource(AppIcons.PlaylistPlay), "Play next") { close { actions.playNextAll(songs) } }
+                com.beatbox.ui.components.MenuRow(ImageVector.vectorResource(AppIcons.QueueMusic), "Add to queue") { close { actions.addAllToQueue(songs) } }
                 com.beatbox.ui.components.MenuRow(ImageVector.vectorResource(AppIcons.PlaylistAdd), "Save as playlist", summary = "A copy that keeps these songs as they are now") { close(onSaveAsPlaylist) }
                 com.beatbox.ui.components.MenuRow(ImageVector.vectorResource(AppIcons.Share), "Share") { close(onShare) }
             }

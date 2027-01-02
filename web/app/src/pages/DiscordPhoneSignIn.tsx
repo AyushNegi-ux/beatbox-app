@@ -9,7 +9,7 @@ const secondary = 'flex-none rounded-pill bg-quaternary px-4 py-2 type-body-emph
 
 /**
  * Discord from the phone: a code the phone scans, after which the phone, once you approve
- * there, hands this browser's OpenTune extension its Discord sign-in, sealed so that only
+ * there, hands this browser's BeatBox extension its Discord sign-in, sealed so that only
  * the extension can open it. Shown only with an extension that can take it.
  */
 export function DiscordPhoneSignIn() {

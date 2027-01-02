@@ -34,9 +34,14 @@
 #include <thread>
 #include <vector>
 
-#define TAG "BeatBoxUsb"
+#define TAG "OpenTuneUsb"
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
+
+// Older NDK headers predate this ioctl (Linux 5.9); the number is stable.
+#ifndef USBDEVFS_GET_SPEED
+#define USBDEVFS_GET_SPEED _IO('U', 31)
+#endif
 
 namespace {
 
@@ -281,8 +286,16 @@ struct Stream {
 
 extern "C" {
 
+/** The USB speed the kernel sees for this device: 2 full, 3 high, 5 super; 0 when it won't say. */
+JNIEXPORT jint JNICALL
+Java_com_opentune_playback_nativeout_NativeAudio_usbSpeed(JNIEnv*, jclass, jint fd) {
+    if (fd < 0) return 0;
+    int speed = ioctl(fd, USBDEVFS_GET_SPEED);
+    return speed > 0 ? speed : 0;
+}
+
 JNIEXPORT jlong JNICALL
-Java_com_beatbox_playback_nativeout_NativeAudio_usbOpen(JNIEnv*, jclass, jint fd, jint endpoint, jint feedbackEndpoint, jint maxPacket,
+Java_com_opentune_playback_nativeout_NativeAudio_usbOpen(JNIEnv*, jclass, jint fd, jint endpoint, jint feedbackEndpoint, jint maxPacket,
                                                          jint feedbackPacket, jboolean highSpeed, jint packetsPerMs, jint frameBytes,
                                                          jint rate, jint ringMs) {
     if (fd < 0 || frameBytes <= 0 || rate <= 0 || packetsPerMs <= 0) return 0;
@@ -299,7 +312,7 @@ Java_com_beatbox_playback_nativeout_NativeAudio_usbOpen(JNIEnv*, jclass, jint fd
 
 /** Copies what fits of [frames] frames from [buffer]; returns the frames taken. */
 JNIEXPORT jint JNICALL
-Java_com_beatbox_playback_nativeout_NativeAudio_usbWrite(JNIEnv* env, jclass, jlong handle, jobject buffer, jint offset, jint frames) {
+Java_com_opentune_playback_nativeout_NativeAudio_usbWrite(JNIEnv* env, jclass, jlong handle, jobject buffer, jint offset, jint frames) {
     auto* s = reinterpret_cast<Stream*>(handle);
     auto* data = static_cast<uint8_t*>(env->GetDirectBufferAddress(buffer));
     if (data == nullptr || !s->running.load()) return -1;
@@ -310,18 +323,18 @@ Java_com_beatbox_playback_nativeout_NativeAudio_usbWrite(JNIEnv* env, jclass, jl
 }
 
 JNIEXPORT void JNICALL
-Java_com_beatbox_playback_nativeout_NativeAudio_usbPlay(JNIEnv*, jclass, jlong handle, jboolean on) {
+Java_com_opentune_playback_nativeout_NativeAudio_usbPlay(JNIEnv*, jclass, jlong handle, jboolean on) {
     reinterpret_cast<Stream*>(handle)->playing.store(on, std::memory_order_release);
 }
 
 JNIEXPORT void JNICALL
-Java_com_beatbox_playback_nativeout_NativeAudio_usbFlush(JNIEnv*, jclass, jlong handle) {
+Java_com_opentune_playback_nativeout_NativeAudio_usbFlush(JNIEnv*, jclass, jlong handle) {
     reinterpret_cast<Stream*>(handle)->ring.clear();
 }
 
 /** Frames played, frames waiting, underruns, and whether it's still streaming (1) or failed (0). */
 JNIEXPORT jlongArray JNICALL
-Java_com_beatbox_playback_nativeout_NativeAudio_usbState(JNIEnv* env, jclass, jlong handle) {
+Java_com_opentune_playback_nativeout_NativeAudio_usbState(JNIEnv* env, jclass, jlong handle) {
     auto* s = reinterpret_cast<Stream*>(handle);
     jlong v[4] = {s->framesPlayed.load(), static_cast<jlong>(s->ring.readable() / s->frameBytes), s->underruns.load(), s->running.load() ? 1 : 0};
     jlongArray out = env->NewLongArray(4);
@@ -330,7 +343,7 @@ Java_com_beatbox_playback_nativeout_NativeAudio_usbState(JNIEnv* env, jclass, jl
 }
 
 JNIEXPORT void JNICALL
-Java_com_beatbox_playback_nativeout_NativeAudio_usbClose(JNIEnv*, jclass, jlong handle) {
+Java_com_opentune_playback_nativeout_NativeAudio_usbClose(JNIEnv*, jclass, jlong handle) {
     auto* s = reinterpret_cast<Stream*>(handle);
     s->stop();
     delete s;

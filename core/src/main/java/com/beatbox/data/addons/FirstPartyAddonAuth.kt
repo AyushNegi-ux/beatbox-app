@@ -33,27 +33,40 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * Only OpenTune's own add-on servers receive proofs. No APK-wide shared secret.
+ * Only BeatBox's own add-on servers receive proofs. No APK-wide shared secret.
  * Each server keeps its own sign-ins, so the device verifies with each one apart,
  * with its own hardware key and session.
  */
 object FirstPartyAddonAuth {
-    class VerificationFailure(message: String, cause: Throwable? = null) : IOException(message, cause)
-    /** The add-on on OpenTune's own server (services/lossless-addon/vps); browsers pair through it. */
+    class VerificationFailure(message: String, cause: Throwable? = null, val code: String? = null) : IOException(message, cause)
+
+    /**
+     * What the server says about the phone or the build itself. Trying again can't change it,
+     * so it isn't tried every minute and the reason says what would.
+     */
+    private val LASTING = mapOf(
+        "LOCKED_VERIFIED_BOOT_REQUIRED" to "This phone's bootloader is unlocked, and AuraFLAC only works on phones with a locked bootloader. Your other add-ons and JioSaavn still work",
+        "HARDWARE_KEY_REQUIRED" to "This phone has no hardware-backed key store, which AuraFLAC needs. Your other add-ons and JioSaavn still work",
+        "APP_SIGNER_MISMATCH" to "AuraFLAC works only with the official BeatBox build. This copy is signed by someone else",
+        "APP_ID_MISMATCH" to "AuraFLAC works only with the official BeatBox build",
+    )
+    private const val LASTING_BLOCK_MS = 24L * 60 * 60 * 1000
+    /** The add-on on BeatBox's own server (services/lossless-addon/vps); browsers pair through it. */
     const val ORIGIN = "https://addon-opentune.rethinknow.in"
     /** The same add-on as a Cloudflare Worker, where it ran first. */
     const val WORKER_ORIGIN = "https://opentune-lossless-addon.create-a-new-site-with-sites.workers.dev"
-    /** AerTune, the project's own lossless source; it verifies devices the same way. */
+    /** AuraFLAC, the project's own lossless source; it verifies devices the same way. */
     const val AERTUNE_ORIGIN = "https://aertune.aerluc.workers.dev"
     val ORIGINS = listOf(ORIGIN, WORKER_ORIGIN, AERTUNE_ORIGIN)
     /**
-     * Whether [base] is AerTune's own service, under whatever personal key or
+     * Whether [base] is AuraFLAC's own service, under whatever personal key or
      * path the link carries: the one add-on the UI may call official. A name
      * alone proves nothing (any manifest may claim it), the origin is the proof.
      */
     fun isAerTune(base: String): Boolean = runCatching { AddonProtocol.url(base) }.getOrNull()
         ?.let { it.scheme == "https" && it.host == AERTUNE_ORIGIN.removePrefix("https://") } == true
-    /** User-facing name shown in BeatBox for the official lossless add-on. */
+
+    /** Display label for verified sources so the UI always shows AuraFLAC. */
     fun displayName(base: String, manifestName: String): String =
         if (isAerTune(base)) "AuraFLAC" else manifestName
     private val HOSTS = ORIGINS.map { it.removePrefix("https://") }.toSet()
@@ -99,7 +112,8 @@ object FirstPartyAddonAuth {
                 else -> "BeatBox verification"
             }
             val code = data.optString("code").takeIf { it.matches(Regex("[A-Z0-9_]{3,64}")) }
-            throw VerificationFailure("$stage failed (HTTP ${response.code}${code?.let { "; $it" }.orEmpty()}); retry on a supported, locked device")
+            LASTING[code]?.let { throw VerificationFailure("$it ($code)", code = code) }
+            throw VerificationFailure("$stage failed (HTTP ${response.code}${code?.let { "; $it" }.orEmpty()}); retry on a supported, locked device", code = code)
         }
         return data
     }
@@ -110,7 +124,12 @@ object FirstPartyAddonAuth {
         val alias = aliasFor(origin)
         val old = runCatching { JSONObject(file.readText()) }.getOrNull()
         if (old != null && old.optLong("expires") > System.currentTimeMillis() + old.optLong("offset") + 60_000 && store.containsAlias(alias)) return old
-        if (System.currentTimeMillis() < (blockedUntil[origin] ?: 0L)) throw VerificationFailure("${blockedReason[origin] ?: "BeatBox device verification failed"}; retry in a minute")
+        val blockedFor = (blockedUntil[origin] ?: 0L) - System.currentTimeMillis()
+        if (blockedFor > 0) {
+            val reason = blockedReason[origin] ?: "BeatBox device verification failed"
+            // Held back for a day, it's something a minute won't change.
+            throw VerificationFailure(if (blockedFor > 60_000) reason else "$reason; retry in a minute")
+        }
         try {
             val challenge = call(Request.Builder().url("$origin/auth/challenge").build())
             val offset = challenge.getLong("serverTime") - System.currentTimeMillis()
@@ -134,7 +153,8 @@ object FirstPartyAddonAuth {
             // Skipping a song or a lookup deadline is not a failed device proof.
             throw e
         } catch (e: Exception) {
-            blockedUntil[origin] = System.currentTimeMillis() + 60_000
+            val lasting = e is VerificationFailure && e.code in LASTING
+            blockedUntil[origin] = System.currentTimeMillis() + if (lasting) LASTING_BLOCK_MS else 60_000
             val reason = when (e) {
                 is VerificationFailure -> e.message.orEmpty()
                 is java.net.SocketTimeoutException -> "BeatBox verification timed out; retry on a working connection"

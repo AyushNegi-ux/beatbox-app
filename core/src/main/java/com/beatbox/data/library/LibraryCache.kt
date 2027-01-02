@@ -6,6 +6,7 @@ import com.beatbox.data.account.AccountStore
 import com.beatbox.data.innertube.InnertubeParser
 import com.beatbox.data.model.ShelfItem
 import com.beatbox.data.settings.AppSettings
+import com.beatbox.data.toHex
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
@@ -135,6 +136,14 @@ object LibraryCache {
         return kept
     }
 
+    /** Inspect offline availability without promoting a page or extending its freshness. */
+    internal fun inspect(id: String, owner: String = owner()): Collection? {
+        if (!cachingPages() || owner == "unidentified") return null
+        peek(id, owner)?.let { return it.collection }
+        val file = pageFile(owner, id) ?: return null
+        return runCatching { decode(file.readText())?.collection }.getOrNull()
+    }
+
     fun collection(id: String, owner: String = owner()): Collection? = snapshot(id, owner)?.collection
 
     /** The in-memory copy of a collection, if this session has one; never reads the file. */
@@ -171,7 +180,7 @@ object LibraryCache {
                 if (write(f, json.encodeToString(CachedCollection.serializer(), kept))) trimPages(keep = f)
                 synchronized(memory) { memory[pageKey(owner, collection.browseId)] = kept }
             }
-            LibraryArtwork.keep(listOf(collection.thumbnailUrl) + collection.songs.map { it.thumbnailUrl }, opened = true)
+            LibraryArtwork.keepPage(collection.thumbnailUrl, collection.songs.map { it.thumbnailUrl })
         }
         val isOwn = collection.owned
         if (isOwn != null && InnertubeParser.isEditablePlaylist(collection.browseId) && _owned.value[collection.browseId] != isOwn) {
@@ -281,7 +290,10 @@ object LibraryCache {
     private fun write(file: File, value: String): Boolean = runCatching {
         val tmp = File(file.path + ".tmp")
         tmp.writeText(value)
-        check(tmp.renameTo(file))
+        if (!tmp.renameTo(file)) {
+            file.delete()
+            check(tmp.renameTo(file))
+        }
     }.isSuccess
-    private fun hash(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+    private fun hash(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).toHex()
 }

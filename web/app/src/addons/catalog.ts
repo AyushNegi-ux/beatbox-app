@@ -9,7 +9,7 @@ const REFRESH_MS = 15 * 60_000;
 
 export type Published = { id: string; name: string; url: string; enabled?: boolean };
 
-/** OpenTune's own servers. Their /monochrome/ manifest, and the root one that aliases it, are no longer offered. */
+/** BeatBox's own servers. Their /monochrome/ manifest, and the root one that aliases it, are no longer offered. */
 const OWN_HOSTS = ['addon-opentune.rethinknow.in', 'opentune-lossless-addon.create-a-new-site-with-sites.workers.dev'];
 
 /** A Monochrome source saved before it was removed: dropped from the list, so songs play from the others. */
@@ -66,7 +66,6 @@ export async function fetchPublished(force = false): Promise<Published[] | null>
   if (!force && lastCheck && Date.now() - lastCheck < REFRESH_MS) return null;
   running ??= (async () => {
     const config = (await (await fetch(CONFIG_URL, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(8000) })).json()) as { apiBase?: unknown };
-    if (!config.apiBase) { lastCheck = Date.now(); return []; }
     const base = new URL(String(config.apiBase));
     if (base.protocol !== 'https:' || !CATALOG_HOSTS.includes(base.hostname)) throw new Error('Unexpected source catalog address');
     const response = await fetch(new URL('/v1/addons', base), { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(8000) });

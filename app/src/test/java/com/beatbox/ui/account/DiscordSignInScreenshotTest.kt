@@ -18,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Discord's sign-in opens on Discord's page, OpenTune's form a tap away, with Discord's logo; drawn to build/screenshots. */
+/** Discord's sign-in opens on Discord's page, BeatBox's form a tap away, with Discord's logo; drawn to build/screenshots. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi", application = android.app.Application::class)

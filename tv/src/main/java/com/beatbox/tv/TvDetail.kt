@@ -3,9 +3,6 @@ package com.beatbox.tv
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -15,6 +12,7 @@ import com.beatbox.data.MusicRepository
 import com.beatbox.data.model.BrowseType
 import com.beatbox.data.model.Song
 import com.beatbox.i18n.Tr
+import com.beatbox.ui.theme.AppIcons
 
 /*
  * The album, playlist and artist pages: a header with the cover, Play and Shuffle, then the songs
@@ -131,10 +129,10 @@ internal fun SongListPage(
                 modifier = Modifier.padding(bottom = TvSpace.XL - TvSpace.XS),
                 actions = if (songs.isEmpty()) null else ({
                     TvPillButton(
-                        "Play", { nav.playList(songs, 0, source) }, icon = Icons.Rounded.PlayArrow, primary = true,
+                        "Play", { nav.playList(songs, 0, source) }, icon = AppIcons.PlayArrow, primary = true,
                         focusKey = "play", entryFocus = true,
                     )
-                    TvPillButton("Shuffle", { nav.playList(songs, 0, source, shuffle = true) }, icon = Icons.Rounded.Shuffle, focusKey = "shuffle")
+                    TvPillButton("Shuffle", { nav.playList(songs, 0, source, shuffle = true) }, icon = AppIcons.Shuffle, focusKey = "shuffle")
                 }),
             )
         }

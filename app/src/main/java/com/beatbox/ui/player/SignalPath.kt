@@ -53,6 +53,7 @@ import com.beatbox.data.NerdStats
 import com.beatbox.data.settings.AppSettings
 import com.beatbox.playback.AudioFormatInfo
 import com.beatbox.playback.BitPerfectUsb
+import com.beatbox.playback.nativeout.UsbDirect
 import com.beatbox.ui.components.FloatingCard
 import com.beatbox.ui.components.SheetButton
 import com.beatbox.ui.components.SheetTone
@@ -85,15 +86,16 @@ fun SignalPathDialog(format: AudioFormatInfo?, onDismiss: () -> Unit, song: com.
     val pb by AppSettings.playback.collectAsState()
     val source by NerdStats.playbackSource.collectAsState()
     val addons by com.beatbox.data.addons.AddonStore.addons.collectAsState()
-    // The names the playing source may be badged for: only AerTune itself, proven by its origin.
-    val officialNames = remember(addons) { addons.filter { com.beatbox.data.addons.FirstPartyAddonAuth.isAerTune(it.base) }.map { it.manifest.name }.toSet() }
-    val lossless by NerdStats.externalSource.collectAsState()
-    val gain by NerdStats.loudnessGainDb.collectAsState()
-    val speakerHold by NerdStats.loudnessOffOnSpeaker.collectAsState()
+    // The names the playing source may be badged for: only AuraFLAC itself, proven by its origin.
+    val officialNames = remember(addons) { addons.filter { com.beatbox.data.addons.FirstPartyAddonAuth.isAerTune(it.base) }.map { com.beatbox.data.addons.FirstPartyAddonAuth.displayName(it.base, it.manifest.name) }.toSet() }
+    val loudness by NerdStats.loudness.collectAsState()
     val pipe by NerdStats.pipeline.collectAsState()
     val device = rememberOutputDeviceName()
     val route = rememberOutputRoute()
     val bitPerfect by BitPerfectUsb.status.collectAsState()
+    val direct by UsbDirect.status.collectAsState()
+    val directMode = pb.bitPerfectOutput == com.beatbox.data.settings.BitPerfectOutput.USB_DIRECT
+    val directStreaming = if (directMode) direct as? UsbDirect.Status.Streaming else null
     val mixerRate = am?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()
     val volume = am?.getStreamVolume(AudioManager.STREAM_MUSIC)
     val maxVolume = am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -106,8 +108,9 @@ fun SignalPathDialog(format: AudioFormatInfo?, onDismiss: () -> Unit, song: com.
     val measured by com.beatbox.playback.MeasuredBitrate.kbps.collectAsState()
     val kbps = com.beatbox.playback.bestKbps(format, measured, source?.kbps)
     val pcmKbps = if (isLossless && bits != null && rate != null && channels != null) bits.toLong() * rate * channels / 1000 else null
-    val trackRate = pipe.outputSampleRateHz ?: rate
-    val resampled = trackRate != null && mixerRate != null && trackRate != mixerRate
+    val trackRate = directStreaming?.rate ?: pipe.outputSampleRateHz ?: rate
+    val encoded = directStreaming == null && pipe.encoded
+    val resampled = directStreaming == null && !encoded && trackRate != null && mixerRate != null && trackRate != mixerRate
 
     val dspStages = buildList {
         if (eq.enabled) add("Equalizer")
@@ -149,27 +152,40 @@ fun SignalPathDialog(format: AudioFormatInfo?, onDismiss: () -> Unit, song: com.
         Stage(
             ImageVector.vectorResource(AppIcons.Tune), "Resampler",
             listOf(
-                "I/O Rate" to (if (trackRate != null) "${khz(trackRate)} → ${khz(mixerRate ?: trackRate)}" else "Unknown"),
+                "I/O Rate" to (if (trackRate != null) "${khz(trackRate)} → ${khz(if (directStreaming != null || encoded) trackRate else mixerRate ?: trackRate)}" else "Unknown"),
                 "Type" to if (resampled) "Android mixer resampler" else "None",
                 "Cutoff" to "—",
-                "Quality" to if (resampled) "Resampled" else "Passthrough",
+                "Quality" to when {
+                    directStreaming != null -> "Bit-perfect"
+                    resampled -> "Resampled"
+                    else -> "Passthrough"
+                },
             ),
         ),
         Stage(
             ImageVector.vectorResource(AppIcons.GraphicEq), "DSP",
             listOfNotNull(
-                "PCM Format" to if (pb.floatOutput) "Float32" else "16-bit PCM",
-                "Effects" to (if (dspStages.isEmpty()) "Bypassed" else dspStages.joinToString(", ")),
+                if (encoded) null else "PCM Format" to if (pb.floatOutput) "Float32" else "16-bit PCM",
+                "Effects" to (if (encoded || dspStages.isEmpty()) "Bypassed" else dspStages.joinToString(", ")),
                 "Tempo" to (if (sound.speed == 1f && sound.pitch == 1f) "1.00x" else "%.2fx speed, %.2fx pitch".format(Locale.ROOT, sound.speed, sound.pitch)),
-                "Loudness" to when {
-                    !pb.loudnessNormalization -> "Off"
-                    lossless != null -> "Not measured for this master"
-                    speakerHold && (gain ?: 0f) > 0.05f -> "%+.1f dB, phone speaker".format(Locale.ROOT, gain)
-                    speakerHold -> "Full level on the phone speaker"
-                    gain == null -> "Measuring"
-                    else -> "%+.1f dB".format(Locale.ROOT, gain)
+                "Loudness" to if (encoded && pb.loudnessNormalization) "Bypassed" else loudnessLine(loudness, pb.loudnessNormalization),
+                loudness?.takeIf { !encoded && it.origin != null }?.let { l ->
+                    "Measured by" to when (l.origin) {
+                        com.beatbox.playback.LoudnessOrigin.YOUTUBE -> "YouTube"
+                        // A stream levelled by the downloaded copy of the same recording.
+                        com.beatbox.playback.LoudnessOrigin.DOWNLOAD -> l.truePeakDb?.let { com.beatbox.i18n.Tr.f("Your download, peak {0} dBTP", "%.1f".format(Locale.ROOT, it)) } ?: "Your download"
+                        else -> l.truePeakDb?.let { com.beatbox.i18n.Tr.f("This file, peak {0} dBTP", "%.1f".format(Locale.ROOT, it)) } ?: "This file"
+                    }
                 },
-                "Dither" to if (pb.floatOutput) "Bypassed (float)" else "TPDF, noise shaped",
+                // Where it's heard matters only while a gain is on, or held on the phone speaker.
+                loudness?.takeIf { !encoded && pb.loudnessNormalization && it.state in listOf(com.beatbox.data.LoudnessState.APPLIED, com.beatbox.data.LoudnessState.SPEAKER_HOLD) }?.route?.let { r ->
+                    "Heard on" to when (r) {
+                        com.beatbox.playback.MediaRoute.Kind.PHONE_SPEAKER -> "Phone speaker"
+                        com.beatbox.playback.MediaRoute.Kind.CAR -> "Car (car mode)"
+                        com.beatbox.playback.MediaRoute.Kind.EXTERNAL -> "External output"
+                    }
+                },
+                if (encoded) null else "Dither" to if (pb.floatOutput) "Bypassed (float)" else "TPDF, noise shaped",
                 "System effects" to if (pb.systemEffects) "Open" else "Closed",
                 pipe.bufferMs?.let { ms -> "Buffer" to com.beatbox.i18n.Tr.f("{0} ms", ms) + (pipe.bufferFrames?.let { com.beatbox.i18n.Tr.f(" ({0} frames)", it) } ?: "") },
             ),
@@ -178,15 +194,31 @@ fun SignalPathDialog(format: AudioFormatInfo?, onDismiss: () -> Unit, song: com.
             if (route == OutputRoute.PHONE) ImageVector.vectorResource(AppIcons.Speaker) else route.icon,
             "Output",
             listOfNotNull(
-                "Device" to device,
-                "AudioTrack" to listOfNotNull(pipe.outputEncoding ?: if (pb.floatOutput) "Float32" else "16-bit PCM", trackRate?.let(::khz)).joinToString(" / "),
-                mixerRate?.let { "System" to com.beatbox.i18n.Tr.f("AudioFlinger mixer, {0}", khz(it)) },
-                when (val bp = bitPerfect) {
-                    is BitPerfectUsb.Status.Active -> "Bit-perfect" to com.beatbox.i18n.Tr.f("{0}, {1} {2}-bit", bp.device, khz(bp.sampleRate), bp.bits)
-                    is BitPerfectUsb.Status.NoMatch -> "Bit-perfect" to com.beatbox.i18n.Tr.f("DAC lacks {0}", khz(bp.sampleRate))
-                    BitPerfectUsb.Status.NoDac -> "Bit-perfect" to "Waiting for a USB DAC"
-                    BitPerfectUsb.Status.Unsupported -> "Bit-perfect" to "Needs Android 14"
-                    BitPerfectUsb.Status.Off -> null
+                "Device" to (directStreaming?.device ?: device),
+                if (directStreaming != null) {
+                    "USB DAC" to "${directStreaming.bits}-bit / ${khz(directStreaming.rate)}"
+                } else {
+                    "AudioTrack" to listOfNotNull(pipe.outputEncoding ?: if (pb.floatOutput) "Float32" else "16-bit PCM", trackRate?.let(::khz)).joinToString(" / ")
+                },
+                if (directStreaming == null && !encoded) {
+                    mixerRate?.let { "System" to com.beatbox.i18n.Tr.f("AudioFlinger mixer, {0}", khz(it)) }
+                } else null,
+                when {
+                    directMode -> when (val d = direct) {
+                        is UsbDirect.Status.Streaming -> "Bit-perfect" to com.beatbox.i18n.Tr.f("{0}, {1} {2}-bit", d.device, khz(d.rate), d.bits)
+                        is UsbDirect.Status.Failed -> "Bit-perfect" to d.why
+                        is UsbDirect.Status.NeedsPermission -> "Bit-perfect" to com.beatbox.i18n.Tr.f("Needs USB access: {0}", d.device)
+                        UsbDirect.Status.NoDac -> "Bit-perfect" to "Waiting for a USB DAC"
+                        is UsbDirect.Status.Ready -> "Bit-perfect" to d.device
+                        UsbDirect.Status.Off -> "Bit-perfect" to "USB driver not started"
+                    }
+                    else -> when (val bp = bitPerfect) {
+                        is BitPerfectUsb.Status.Active -> "Bit-perfect" to com.beatbox.i18n.Tr.f("{0}, {1} {2}-bit", bp.device, khz(bp.sampleRate), bp.bits)
+                        is BitPerfectUsb.Status.NoMatch -> "Bit-perfect" to com.beatbox.i18n.Tr.f("DAC lacks {0}", khz(bp.sampleRate))
+                        BitPerfectUsb.Status.NoDac -> "Bit-perfect" to "Waiting for a USB DAC"
+                        BitPerfectUsb.Status.Unsupported -> "Bit-perfect" to "Needs Android 14"
+                        BitPerfectUsb.Status.Off -> null
+                    }
                 },
                 if (volume != null && maxVolume != null) "Volume" to com.beatbox.i18n.Tr.f("{0} of {1}", volume, maxVolume) else null,
             ),
@@ -261,7 +293,7 @@ private fun TrackInfo(source: String, specs: List<String>, pcmKbps: Long?, picke
         // when AuraFLAC is the playing source, else its line in the answers.
         val titleOfficial = source in officialNames
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (titleOfficial) "AuraFLAC" else source, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
+            Text(source, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
             if (titleOfficial) com.beatbox.ui.components.OfficialBadge(Modifier.padding(start = 8.dp))
         }
         if (specs.isNotEmpty()) {
@@ -313,7 +345,7 @@ private fun TrackInfo(source: String, specs: List<String>, pcmKbps: Long?, picke
                         Box(Modifier.padding(top = 6.dp).size(8.dp).clip(CircleShape).background(dot))
                         Column(Modifier.padding(start = 10.dp)) {
                             if (a.who != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (a.who in officialNames) "AuraFLAC" else a.who, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
+                                Text(a.who, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
                                 if (index == badgeAnswer) com.beatbox.ui.components.OfficialBadge(Modifier.padding(start = 8.dp))
                             }
                             Text(a.said, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
@@ -557,4 +589,22 @@ internal fun signalQuality(format: AudioFormatInfo?, source: NerdStats.Source?, 
         if (codec?.contains("FLAC", true) == true) "lossless" else null,
         if (codec != null && kbps == null) "bitrate not reported" else null,
     ).joinToString(" · ").ifEmpty { "Waiting for the actual stream format" }
+}
+
+/** What loudness normalization does to the song playing, in a few words for Signal Path. */
+private fun loudnessLine(report: com.beatbox.data.LoudnessReport?, enabled: Boolean): String {
+    if (!enabled) return "Off"
+    val gain = report?.gainDb
+    return when (report?.state) {
+        // On, but nothing applied yet for this song.
+        null -> "Waiting for a measurement"
+        com.beatbox.data.LoudnessState.OFF -> "Off"
+        com.beatbox.data.LoudnessState.BYPASSED -> "Bypassed for bit-perfect output"
+        com.beatbox.data.LoudnessState.WAITING -> "Waiting for a measurement"
+        com.beatbox.data.LoudnessState.UNAVAILABLE -> "No measurement for this source"
+        com.beatbox.data.LoudnessState.NO_EFFECT -> "Not available on this device"
+        com.beatbox.data.LoudnessState.SPEAKER_HOLD ->
+            if ((gain ?: 0f) > 0.05f) "%+.1f dB, phone speaker".format(Locale.ROOT, gain) else "Full level on the phone speaker"
+        com.beatbox.data.LoudnessState.APPLIED -> "%+.1f dB".format(Locale.ROOT, gain ?: 0f)
+    }
 }

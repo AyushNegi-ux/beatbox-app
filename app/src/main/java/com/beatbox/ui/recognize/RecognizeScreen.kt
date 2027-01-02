@@ -97,7 +97,7 @@ import androidx.compose.ui.res.vectorResource
 import com.beatbox.ui.theme.AppIcons
 
 /**
- * Finding out what's playing nearby. A round button with the OpenTune mark
+ * Finding out what's playing nearby. A round button with the BeatBox mark
  * in it; tapped, it listens, and while it does the button glows, wobbles
  * with the sound and sends rings out. What it finds comes up in its place,
  * ready to play, and stays in a list underneath.
@@ -127,7 +127,7 @@ fun RecognizeScreen(contentPadding: PaddingValues, onPlay: (Song) -> Unit, onBac
     // Opened from the widget or the Quick Settings tile: listening starts straight away; from
     // the card over other apps' Open, the song it found is already up.
     LaunchedEffect(listenAtOnce) { if (listenAtOnce && !com.beatbox.widget.RecognizeLaunch.takeShowFound()) listen() }
-    // The tile, widget and shortcut can listen without leaving the app on screen once NepTune
+    // The tile, widget and shortcut can listen without leaving the app on screen once BeatBox
     // may display over other apps; until then, a line offering it. Checked again on coming back
     // from Android's settings, and the widget's tap follows.
     val ui by com.beatbox.data.settings.AppSettings.ui.collectAsState()
@@ -250,7 +250,7 @@ fun RecognizeScreen(contentPadding: PaddingValues, onPlay: (Song) -> Unit, onBac
 
 /**
  * One line offering "Display over other apps", so the tile, widget and shortcut can listen
- * without leaving the app on screen (a video app there pauses when NepTune opens over it).
+ * without leaving the app on screen (a video app there pauses when BeatBox opens over it).
  */
 @Composable
 private fun OverlayHint(onAllow: () -> Unit, onDismiss: () -> Unit) {

@@ -71,7 +71,7 @@ import com.beatbox.ui.theme.AppIcons
 
 /**
  * A picture of a few lines of a song to share: the lines large on a dark
- * card washed with the cover's colour, the OpenTune mark and name at the top,
+ * card washed with the cover's colour, the BeatBox mark and name at the top,
  * and the cover, title and artist at the foot. As a post it's 4:5; as a story
  * it's 9:16, the size Instagram and WhatsApp stories take.
  */

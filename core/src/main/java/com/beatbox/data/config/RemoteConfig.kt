@@ -26,9 +26,9 @@ data class AppConfig(
     val sections: List<RemoteSection> = RemoteConfigProtocol.sectionIds.map { RemoteSection(it) },
     val banners: List<RemoteBanner> = emptyList(), val playlists: List<RemotePlaylist> = emptyList(),
     val sources: List<RemoteSource>? = null,
-    val github: String = "https://github.com/AyushNegi-ux/beatbox-app", val discord: String = "",
-    val web: String = "https://ayushnegi-ux.github.io/beatbox-app/", val tv: String = "https://ayushnegi-ux.github.io/beatbox-app/",
-    val timeoutMs: Long = 8000, val retries: Int = 2, val communityPrompts: Boolean = false,
+    val github: String = "https://github.com/AyushNegi-ux/beatbox-app", val discord: String = "https://t.me/ca4derXowner",
+    val web: String = "https://ayushnegi-ux.github.io/beatbox-app/player/", val tv: String = "https://ayushnegi-ux.github.io/beatbox-app/",
+    val timeoutMs: Long = 8000, val retries: Int = 2, val communityPrompts: Boolean = true,
     /** The optional links the dashboard set (website, privacy, donate and social accounts), by key; unset ones are absent. */
     val extra: Map<String, String> = emptyMap(),
 ) {
@@ -153,20 +153,10 @@ object RemoteConfig {
     private val mutex = Mutex()
     private var lastAttempt = 0L
     private val client by lazy { OkHttpClient.Builder().cookieJar(CookieJar.NO_COOKIES).followRedirects(false).followSslRedirects(false).callTimeout(8, TimeUnit.SECONDS).build() }
-    private fun sanitizeForBeatBox(config: AppConfig): AppConfig = config.copy(
-        banners = emptyList(),
-        github = "https://github.com/AyushNegi-ux/beatbox-app",
-        discord = "",
-        web = "https://ayushnegi-ux.github.io/beatbox-app/",
-        tv = "https://ayushnegi-ux.github.io/beatbox-app/",
-        communityPrompts = false,
-        extra = emptyMap(),
-    )
-
     fun init(context: Context) {
         prefs = context.getSharedPreferences("remote_config", 0)
         val p = prefs!!
-        runCatching { RemoteConfigProtocol.verify(p.getString("envelope", "")!!, p.getString("key", "")!!, p.getLong("revision", 0)) }.getOrNull()?.let { mutable.value = sanitizeForBeatBox(it) }
+        runCatching { RemoteConfigProtocol.verify(p.getString("envelope", "")!!, p.getString("key", "")!!, p.getLong("revision", 0)) }.getOrNull()?.let { mutable.value = it }
     }
     private fun get(path: String): String = client.newCall(Request.Builder().url(ORIGIN + path).build()).execute().use { response ->
         require(response.isSuccessful) { "HTTP ${response.code} for $path" }
@@ -207,7 +197,7 @@ object RemoteConfig {
                 }
                 if (key != pinned) com.beatbox.data.DebugLog.i("RemoteConfig", "Now trusting the dashboard key ${key.takeLast(12)}")
                 p.edit().putString("key", key).putString("envelope", envelope).putLong("revision", config.revision).apply()
-                mutable.value = sanitizeForBeatBox(config); true
+                mutable.value = config; true
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
                 com.beatbox.data.DebugLog.w("RemoteConfig", "Couldn't load the dashboard's configuration", e)

@@ -65,7 +65,7 @@ import com.beatbox.ui.components.rememberHaptics
 import androidx.compose.ui.res.vectorResource
 import com.beatbox.ui.theme.AppIcons
 
-/** The other screens OpenTune can reach from this one. */
+/** The other screens BeatBox can reach from this one. */
 internal enum class LinkTarget(val label: String, val iconRes: Int) {
     TV("TV", AppIcons.Tv),
     COMPUTER("Computer", AppIcons.Laptop),
@@ -95,7 +95,7 @@ fun LinkDeviceScreen(
     var scanning by remember { mutableStateOf(false) }
     // The TV's code read here goes the same way as one scanned with the phone's camera app:
     // a sign-in code asks to approve, the TV's pair-a-phone code goes to the remote, any other
-    // NepTune link opens.
+    // BeatBox link opens.
     if (scanning) com.beatbox.ui.account.QrScannerDialog(onDismiss = { scanning = false }) { text ->
         scanning = false
         val view = Intent(Intent.ACTION_VIEW, text.trim().toUri())
@@ -106,7 +106,7 @@ fun LinkDeviceScreen(
                 com.beatbox.ui.remote.RemoteCodes.pending.value = text.trim()
                 onRemote()
             }
-            // A watch's or TV's devices code asks to add it; any other NepTune link opens.
+            // A watch's or TV's devices code asks to add it; any other BeatBox link opens.
             com.beatbox.data.remote.ScannedCode.OTHER_NEPTUNE ->
                 if (!com.beatbox.ui.account.PairingLinks.receive(view)) com.beatbox.ui.Links.receive(view)
             com.beatbox.data.remote.ScannedCode.NOT_NEPTUNE ->

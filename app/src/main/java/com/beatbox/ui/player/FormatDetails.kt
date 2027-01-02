@@ -28,6 +28,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,13 +46,17 @@ import com.beatbox.data.NerdStats
 import com.beatbox.data.local.LocalMusic
 import com.beatbox.data.model.Song
 import com.beatbox.data.settings.AppSettings
+import com.beatbox.data.settings.bitPerfectMode
 import com.beatbox.playback.AudioFormatInfo
 import com.beatbox.playback.BitPerfectUsb
+import com.beatbox.playback.SpectralCheck
+import com.beatbox.playback.SpectralDecoder
 import com.beatbox.ui.components.FloatingCard
 import com.beatbox.ui.components.SheetButton
 import com.beatbox.ui.components.SheetTone
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.res.vectorResource
 import com.beatbox.ui.theme.AppIcons
@@ -65,11 +72,12 @@ internal fun FormatDetailsDialog(song: Song?, format: AudioFormatInfo?, onDismis
     val am = remember { context.getSystemService(AudioManager::class.java) }
     val source by NerdStats.playbackSource.collectAsState()
     val addons by com.beatbox.data.addons.AddonStore.addons.collectAsState()
-    // The names the provider may be badged for: only AerTune itself, proven by its origin.
-    val officialNames = remember(addons) { addons.filter { com.beatbox.data.addons.FirstPartyAddonAuth.isAerTune(it.base) }.map { it.manifest.name }.toSet() }
+    // The names the provider may be badged for: only AuraFLAC itself, proven by its origin.
+    val officialNames = remember(addons) { addons.filter { com.beatbox.data.addons.FirstPartyAddonAuth.isAerTune(it.base) }.map { com.beatbox.data.addons.FirstPartyAddonAuth.displayName(it.base, it.manifest.name) }.toSet() }
     val pipe by NerdStats.pipeline.collectAsState()
     val pb by AppSettings.playback.collectAsState()
     val bitPerfect by BitPerfectUsb.status.collectAsState()
+    val direct by com.beatbox.playback.nativeout.UsbDirect.status.collectAsState()
     val device = rememberOutputDeviceName()
     val route = rememberOutputRoute()
     val mixerRate = am?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()
@@ -92,6 +100,30 @@ internal fun FormatDetailsDialog(song: Song?, format: AudioFormatInfo?, onDismis
     }
     // A song from this phone's music: its size and where it lives.
     val local = song?.videoId?.takeIf { it.startsWith(LocalMusic.PREFIX) }?.let(LocalMusic::contentUri)
+    // The spectral verdict on a downloaded lossless file: clean, suspect,
+    // or an upscaled lossy file in a FLAC coat. Decoded off-thread.
+    val downloaded = remember(song?.videoId) { song?.videoId?.let { com.beatbox.data.download.Downloads.fileFor(it) } }
+    val spectral by produceState<SpectralCheck.Report?>(null, downloaded, lossless) {
+        value = if (lossless && downloaded != null) SpectralDecoder.check(downloaded) else null
+    }
+    // The other downloaded copy of this song, when one exists: the A/B
+    // comparison lives where the question is asked, one tap, no picking.
+    // Over every download's title, so off the main thread.
+    val otherCopy = produceState<java.io.File?>(null, song?.videoId, song?.title) {
+        value = withContext(Dispatchers.Default) {
+            val title = song?.title?.let { com.beatbox.data.library.Duplicates.normalize(it) }
+            // Chapters of different books share a title; so can a chapter and a song.
+            if (title == null || com.beatbox.data.download.spokenDownload(song.videoId)) null
+            else com.beatbox.data.download.Downloads.entries.value.values
+                .filter { entry ->
+                    entry.song.videoId != song?.videoId && !com.beatbox.data.download.isSpoken(entry) &&
+                            com.beatbox.data.library.Duplicates.normalize(entry.song.title) == title
+                }.firstNotNullOfOrNull { entry -> com.beatbox.data.download.Downloads.fileFor(entry.song.videoId)?.takeIf { it != downloaded } }
+        }
+    }.value
+    var compareVerdict by remember(song?.videoId) { mutableStateOf<String?>(null) }
+    var comparing by remember(song?.videoId) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val size by produceState<Long?>(null, local) {
         value = local?.let { uri ->
             withContext(Dispatchers.IO) {
@@ -139,6 +171,37 @@ internal fun FormatDetailsDialog(song: Song?, format: AudioFormatInfo?, onDismis
             DetailsCard("Audio specifications") {
                 DetailRow(ImageVector.vectorResource(AppIcons.AudioFile), "Codec / Format", format?.codec ?: "—")
                 DetailRow(ImageVector.vectorResource(AppIcons.GraphicEq), "Resolution", listOfNotNull(bits?.takeIf { lossless }?.let { "$it-bit" }, rate?.let(::kiloHertz)).joinToString(" • ").ifEmpty { "—" })
+                if (lossless && downloaded != null) {
+                    DetailRow(ImageVector.vectorResource(AppIcons.GraphicEq), "Spectral Check", when (spectral?.grade) {
+                        SpectralCheck.Grade.CLEAN -> "Clean · ${(spectral!!.cutoffHz / 100) / 10.0} kHz"
+                        SpectralCheck.Grade.SUSPECT -> "Suspect · ${(spectral!!.cutoffHz / 100) / 10.0} kHz"
+                        SpectralCheck.Grade.UPSCALED -> "Upscaled lossy · ${(spectral!!.cutoffHz / 100) / 10.0} kHz"
+                        SpectralCheck.Grade.INCONCLUSIVE -> "Inconclusive"
+                        null -> "Checking…"
+                    })
+                }
+                DetailRow(ImageVector.vectorResource(AppIcons.GraphicEq), "Spatial Audio", when (
+                    com.beatbox.playback.SpatialCheck.state(context, channels ?: 2, rate ?: 48_000)
+                ) {
+                    com.beatbox.playback.SpatialCheck.State.ACTIVE -> "On"
+                    com.beatbox.playback.SpatialCheck.State.SYSTEM_OFF -> "Off in system settings"
+                    com.beatbox.playback.SpatialCheck.State.UNAVAILABLE -> "Not available on this output"
+                })
+                if (downloaded != null && otherCopy != null) {
+                    Box(Modifier.clickable(enabled = !comparing) {
+                        comparing = true
+                        scope.launch {
+                            compareVerdict = SpectralDecoder.compare(downloaded, otherCopy)?.second
+                                ?: "Could not compare these copies"
+                            comparing = false
+                        }
+                    }) {
+                        DetailRow(
+                            ImageVector.vectorResource(AppIcons.GraphicEq), "Compare copies",
+                            compareVerdict ?: if (comparing) "Comparing…" else "Tap to compare",
+                        )
+                    }
+                }
                 DetailRow(ImageVector.vectorResource(AppIcons.Speed), "Bitrate", kbps?.takeIf { it > 0 }?.let { com.beatbox.i18n.Tr.f("{0} kbps", it) } ?: "—")
                 DetailRow(ImageVector.vectorResource(AppIcons.CheckCircle), "Channels", when (channels) {
                     null -> "—"
@@ -154,7 +217,19 @@ internal fun FormatDetailsDialog(song: Song?, format: AudioFormatInfo?, onDismis
                     is BitPerfectUsb.Status.NoMatch -> com.beatbox.i18n.Tr.f("On · DAC has no bit-perfect {0}", kiloHertz(bp.sampleRate))
                     BitPerfectUsb.Status.NoDac -> "On · waiting for a USB DAC"
                     BitPerfectUsb.Status.Unsupported -> "Needs Android 14"
-                    BitPerfectUsb.Status.Off -> if (BitPerfectUsb.supported && route == OutputRoute.USB) "Supported on device · off" else "Off"
+                    // Off here can still mean a bit-perfect path is chosen and this track fell back to
+                    // Android's mixer: said why, not "off", so it isn't mistaken for the setting.
+                    BitPerfectUsb.Status.Off -> when (pb.bitPerfectMode) {
+                        com.beatbox.data.settings.BitPerfectOutput.OFF ->
+                            if (BitPerfectUsb.supported && route == OutputRoute.USB) "Supported on device · off" else "Off"
+                        com.beatbox.data.settings.BitPerfectOutput.USB_DIRECT -> when (val d = direct) {
+                            com.beatbox.playback.nativeout.UsbDirect.Status.NoDac -> "On · waiting for a USB DAC"
+                            is com.beatbox.playback.nativeout.UsbDirect.Status.NeedsPermission -> "On · allow BeatBox to use the DAC"
+                            is com.beatbox.playback.nativeout.UsbDirect.Status.Failed -> com.beatbox.i18n.Tr.f("On · not in use: {0}", d.why)
+                            else -> "On · this track went through Android"
+                        }
+                        else -> "On · this track went through Android"
+                    }
                 })
                 DetailRow(ImageVector.vectorResource(AppIcons.Info), "Signal Path", when {
                     bitPerfect is BitPerfectUsb.Status.Active -> com.beatbox.i18n.Tr.f("Direct bit-perfect ({0})", kiloHertz((bitPerfect as BitPerfectUsb.Status.Active).sampleRate))
@@ -169,8 +244,7 @@ internal fun FormatDetailsDialog(song: Song?, format: AudioFormatInfo?, onDismis
                     local != null -> "Local Storage"
                     else -> source?.provider?.removePrefix("YouTube · ") ?: "—"
                 }
-                val isOfficial = local == null && provider in officialNames
-                DetailRow(ImageVector.vectorResource(AppIcons.Info), "Provider", if (isOfficial) "AuraFLAC" else provider, badge = isOfficial)
+                DetailRow(ImageVector.vectorResource(AppIcons.Info), "Provider", provider, badge = local == null && provider in officialNames)
                 size?.let { DetailRow(ImageVector.vectorResource(AppIcons.Storage), "File Size", String.format(Locale.ROOT, "%.1f MB", it / 1_048_576.0)) }
                 local?.let { uri -> LocationRow(uri.toString()) }
             }

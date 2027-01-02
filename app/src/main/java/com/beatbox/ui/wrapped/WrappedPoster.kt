@@ -11,7 +11,7 @@ import com.beatbox.ui.share.ShareCard
 /**
  * What Wrapped shares: any page, the summary included, laid out again as a story-sized
  * picture (9:16, [SHARE_WIDTH] by [SHARE_HEIGHT]), finished, on its wash to every edge, with
- * the name row and NepTune mark at the top and none of the screen's buttons or bars. It's
+ * the name row and BeatBox mark at the top and none of the screen's buttons or bars. It's
  * the same page as on screen, so a shared picture always looks like the story.
  */
 object WrappedPoster {

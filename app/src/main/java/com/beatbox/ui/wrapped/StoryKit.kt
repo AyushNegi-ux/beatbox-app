@@ -85,7 +85,7 @@ internal fun Modifier.wash(top: Color, glow: Color, bottom: Color): Modifier = d
 
 internal fun Modifier.wash(look: Palette): Modifier = wash(look.top, look.glow, look.bottom)
 
-/** "Wrapped 26" or "Replay · This week" at the left, the NepTune mark and name at the right. */
+/** "Wrapped 26" or "Replay · This week" at the left, the BeatBox mark and name at the right. */
 @Composable
 internal fun NameRow(label: String, modifier: Modifier = Modifier, size: TextUnit = 14.sp) {
     val k = size.value / 14f
@@ -207,6 +207,10 @@ internal class StoryMode(
     val held: () -> Boolean = { false },
     val feel: ((Haptics.Cue) -> Unit)? = null,
     val sharing: Boolean = false,
+    /** The page has shown what it was keeping back (the song played most), so its music can come in. */
+    val onReveal: () -> Unit = {},
+    /** Which of the page's moments is up (the top artist page's names from #3 to #1), so its music can follow. */
+    val onStage: (Int) -> Unit = {},
 )
 
 internal val LocalStoryMode = compositionLocalOf { StoryMode() }
@@ -292,7 +296,7 @@ internal val ShareDensity = Density(SHARE_WIDTH / 412f, fontScale = 1f)
 /**
  * [content] laid out as the shared picture, [SHARE_WIDTH] by [SHARE_HEIGHT], and recorded
  * into [layer] without being drawn: the page, finished, on its own wash to every edge, the
- * name row and NepTune mark at the top, and nothing kept clear for the bars and buttons
+ * name row and BeatBox mark at the top, and nothing kept clear for the bars and buttons
  * that aren't on it. The content is told it's [StoryMode.sharing], so it leaves its
  * buttons out, and it plays no feels.
  */

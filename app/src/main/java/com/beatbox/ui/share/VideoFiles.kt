@@ -31,7 +31,7 @@ internal object VideoFiles {
         context.startActivity(Intent.createChooser(send, null))
     }
 
-    /** Copies [file] to Movies/NepTune, where the gallery finds it. */
+    /** Copies [file] to Movies/BeatBox, where the gallery finds it. */
     suspend fun save(context: Context, file: File): Uri = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val values = ContentValues().apply {

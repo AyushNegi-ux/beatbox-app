@@ -139,7 +139,7 @@ class PairingExtras(val discord: Discord? = null, val lastFm: LastFm? = null) {
     /**
      * A Last.fm session key works only with the application key that made it. [apiKey] names
      * that application; [secret] comes along only when it's the person's own application
-     * rather than OpenTune's, whose secret every OpenTune build already has.
+     * rather than BeatBox's, whose secret every BeatBox build already has.
      */
     class LastFm(val session: String, val username: String, val apiKey: String? = null, val secret: String? = null)
 
@@ -192,7 +192,7 @@ class PairingExtras(val discord: Discord? = null, val lastFm: LastFm? = null) {
 
 /**
  * One pairing connection, either end. The first packet is the YouTube Music cookie and the
- * answer is the "ack", exactly as every OpenTune has sent them. A device that asked for more
+ * answer is the "ack", exactly as every BeatBox has sent them. A device that asked for more
  * (its offer's `take`) then waits up to [EXTRAS_WAIT_MS] for one more sealed packet, purpose
  * "extras", and answers with which of them it kept ("extras-ack"). Each end takes the other
  * being older as there being nothing more to say: an older phone closes after the ack, and

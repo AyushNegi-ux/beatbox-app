@@ -25,7 +25,7 @@ class AddonApprovalActivity : ComponentActivity() {
                 if (isFinishing) return@launch
                 waiting.dismiss()
                 if (info.optBoolean("approved")) { showResult("This browser request was already approved."); return@launch }
-                // OpenTune for computers pairs the same way, under its own origin.
+                // BeatBox for computers pairs the same way, under its own origin.
                 val desktop = info.getString("origin") == DESKTOP_ORIGIN
                 val asker = if (desktop) "BeatBox on your computer" else "your web player"
                 val dialog = AlertDialog.Builder(this@AddonApprovalActivity).setTitle(if (desktop) "Allow BeatBox for computers?" else "Allow BeatBox web player?")
@@ -54,5 +54,5 @@ class AddonApprovalActivity : ComponentActivity() {
     }
 }
 
-/** The origin OpenTune for computers pairs under (services/lossless-addon/auth.mjs). */
+/** The origin BeatBox for computers pairs under (services/lossless-addon/auth.mjs). */
 private const val DESKTOP_ORIGIN = "opentune-desktop://app"

@@ -16,12 +16,14 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -29,6 +31,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
@@ -59,13 +62,13 @@ val LocalTabPill = staticCompositionLocalOf<TabPillRegistry?> { null }
  * new key crossfades the buttons, as Library's do between history and sorting.
  */
 @Composable
-fun rememberTabPill(key: Any = Unit, actions: @Composable RowScope.() -> Unit = {}): TabPillSpec {
+fun rememberTabPill(key: Any = Unit, register: Boolean = true, actions: @Composable RowScope.() -> Unit = {}): TabPillSpec {
     val current = rememberUpdatedState(actions)
     val owner = pageOwner()
     // Keyed by the page as well: two pages' sets are never taken for one, so a change of tab always crossfades.
     val spec = remember(owner, key) { TabPillSpec(owner to key, current) }
     val registry = LocalTabPill.current
-    if (registry != null) {
+    if (registry != null && register) {
         DisposableEffect(registry, owner, spec) {
             registry.specs[owner] = spec
             onDispose { if (registry.specs[owner] === spec) registry.specs.remove(owner) }
@@ -85,9 +88,12 @@ fun TabPillSlot(spec: TabPillSpec, onOpenSettings: () -> Unit, buttons: Int) {
         Spacer(Modifier.size(tabPillWidth(buttons), PILL_HEIGHT))
         return
     }
-    GlassPill {
-        spec.actions.value(this)
-        AccountButton(onOpenSettings, plain = true)
+    // No shell over this page: the pill still grows into the account card itself.
+    AccountMorphContainer(LocalAccountMenu.current, ownScrim = true) {
+        GlassPill {
+            spec.actions.value(this)
+            AccountButton(onOpenSettings, plain = true)
+        }
     }
 }
 
@@ -115,6 +121,9 @@ fun TabPillBar(
     onOpenSettings: () -> Unit,
     reduceMotion: Boolean,
     modifier: Modifier = Modifier,
+    /** Santa looks over the account button; [santaStill] keeps him from waving. */
+    santa: Boolean = false,
+    santaStill: Boolean = reduceMotion,
 ) {
     // Until the page now showing has said what it wants (a frame after it arrives), the
     // buttons stay as they were, rather than shrinking to nothing and back.
@@ -122,36 +131,56 @@ fun TabPillBar(
     val spec = page?.let { registry.specs[it] } ?: last[0]
     last[0] = spec
     // Drawn over the pages but read first, as it was when it sat at the top of each page.
+    // The pill and the account card are one container: tapping the account
+    // grows this very pill into the card, over its own dim.
+    val morph = remember { AccountMorphState() }
+    LaunchedEffect(visible) { if (!visible) morph.close() }
     Box(modifier.fillMaxSize().semantics { isTraversalGroup = true; traversalIndex = -1f }) {
+        AccountMorphScrim(morph)
         AnimatedVisibility(
             visible = visible && spec != null,
             modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBars).padding(top = 8.dp, end = 16.dp),
             enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(220, delayMillis = 60)),
             exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(160)),
         ) {
-            GlassPill(Modifier.testTag(TAB_PILL_TAG)) {
-                val shown = spec ?: return@GlassPill
-                if (reduceMotion) {
-                    Row(verticalAlignment = Alignment.CenterVertically) { shown.actions.value(this) }
-                } else {
-                    AnimatedContent(
-                        targetState = shown,
-                        contentKey = { it.key },
-                        contentAlignment = Alignment.CenterEnd,
-                        transitionSpec = {
-                            fadeIn(tween(200, delayMillis = 80)) togetherWith fadeOut(tween(120)) using
-                                SizeTransform(clip = false) { _, _ -> tween(320, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)) }
-                        },
-                        label = "tabPillActions",
-                    ) { s ->
-                        Row(verticalAlignment = Alignment.CenterVertically) { s.actions.value(this) }
+            AccountMorphContainer(LocalAccountMenu.current, state = morph) {
+                GlassPill(Modifier.testTag(TAB_PILL_TAG)) {
+                    val shown = spec ?: return@GlassPill
+                    if (reduceMotion) {
+                        Row(verticalAlignment = Alignment.CenterVertically) { shown.actions.value(this) }
+                    } else {
+                        AnimatedContent(
+                            targetState = shown,
+                            contentKey = { it.key },
+                            contentAlignment = Alignment.CenterEnd,
+                            transitionSpec = {
+                                fadeIn(tween(200, delayMillis = 80)) togetherWith fadeOut(tween(120)) using
+                                        SizeTransform(clip = false) { _, _ -> tween(320, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)) }
+                            },
+                            label = "tabPillActions",
+                        ) { s ->
+                            Row(verticalAlignment = Alignment.CenterVertically) { s.actions.value(this) }
+                        }
                     }
+                    AccountButton(onOpenSettings, plain = true)
                 }
-                AccountButton(onOpenSettings, plain = true)
             }
+        }
+        // Beside the pill, not in it: its rounded glass would cut him off, and so would its fade.
+        if (santa && visible && spec != null) {
+            Santa(
+                still = santaStill,
+                Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBars).padding(end = 19.dp)
+                    .offset(y = SANTA_LIFT)
+                    // He ducks out of the way as the pill grows into the account card.
+                    .graphicsLayer { alpha = 1f - (morph.progress.value * 5f).coerceIn(0f, 1f) },
+            )
         }
     }
 }
+
+/** How far into the status bar's own room Santa's hat reaches. */
+private val SANTA_LIFT = (-3).dp
 
 const val TAB_PILL_TAG = "tab-pill"
 private val PILL_INSET = 2.dp

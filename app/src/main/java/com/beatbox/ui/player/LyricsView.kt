@@ -95,6 +95,11 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import com.beatbox.data.lyrics.Lyrics
+import com.beatbox.data.lyrics.LyricsCredit
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.style.TextDecoration
 import com.beatbox.ui.LyricsState
 import com.beatbox.ui.components.MessageState
 import com.beatbox.ui.components.Placeholder
@@ -138,6 +143,8 @@ fun LyricsView(
     playing: () -> Boolean = { true },
     /** Rises on each seek or skip, so the sync clock takes those jumps cleanly. */
     seeks: () -> Long = { 0L },
+    /** Out of sight, ready to come in: the words follow the song without being drawn on every frame. */
+    parked: () -> Boolean = { false },
     /** Follow the player's existing focus timer and touch-to-reveal controls. */
     controlsVisible: Boolean = true,
     /** For a lyric video: the Canvas or animated cover the player found, and the song's lyrics offset. */
@@ -178,7 +185,8 @@ fun LyricsView(
             is LyricsState.Found -> when (val lyrics = state.lyrics) {
                 is Lyrics.Synced ->
                     if (synced) SyncedLyrics(
-                        lyrics.lines, position, onSeek, blur, lyrics.source, onSyncLine, playing, seeks,
+                        lyrics.lines, position, onSeek, blur, lyrics.source, onSyncLine, playing, seeks, parked,
+                        credit = lyrics.credit,
                         selection = selection.takeIf { shareSong != null },
                         onShareSelection = shareSong?.let { song ->
                             {
@@ -191,8 +199,8 @@ fun LyricsView(
                         },
                         reach = reach,
                     )
-                    else PlainLyrics(lyrics.lines.joinToString("\n") { it.text }, lyrics.source, note = null, reach = reach)
-                is Lyrics.Plain -> PlainLyrics(lyrics.text, lyrics.source, reach = reach)
+                    else PlainLyrics(lyrics.lines.joinToString("\n") { it.text }, lyrics.source, note = null, reach = reach, credit = lyrics.credit)
+                is Lyrics.Plain -> PlainLyrics(lyrics.text, lyrics.source, reach = reach, credit = lyrics.credit)
             }
         }
         val found = (state as? LyricsState.Found)?.lyrics
@@ -346,7 +354,7 @@ private fun LyricActionButton(icon: ImageVector, description: String, active: Bo
 }
 
 @Composable
-private fun PlainLyrics(text: String, source: String, note: String? = "These lyrics aren't synced to the music.", reach: LyricsReach? = null) {
+private fun PlainLyrics(text: String, source: String, note: String? = "These lyrics aren't synced to the music.", reach: LyricsReach? = null, credit: LyricsCredit? = null) {
     val scroll = rememberScrollState()
     // Nothing to follow here: a swipe down is the player's once the words are back at their top.
     if (reach != null) DisposableEffect(reach, scroll) {
@@ -403,7 +411,7 @@ private fun PlainLyrics(text: String, source: String, note: String? = "These lyr
             style = style.copy(fontSize = style.fontSize * 0.8f, lineHeight = style.lineHeight * 0.85f)
                 .let { if (tightTrackingFits(text)) it else it.copy(letterSpacing = 0.sp) },
         )
-        Credit(source)
+        Credit(source, credit)
     }
 }
 
@@ -426,10 +434,13 @@ private fun SyncedLyrics(
     onSyncLine: ((Long) -> Unit)? = null,
     playing: () -> Boolean = { true },
     seeks: () -> Long = { 0L },
+    /** Out of sight, ready to come in: the words follow the song without being drawn on every frame. */
+    parked: () -> Boolean = { false },
     /** Lines picked for a lyric card, by index; null where there's no song to share. */
     selection: androidx.compose.runtime.snapshots.SnapshotStateList<Int>? = null,
     onShareSelection: (() -> Unit)? = null,
     reach: LyricsReach? = null,
+    credit: LyricsCredit? = null,
 ) {
     val ui by AppSettings.ui.collectAsState()
     val reduced = ui.reduceAnimation || !android.animation.ValueAnimator.areAnimatorsEnabled()
@@ -460,7 +471,7 @@ private fun SyncedLyrics(
     // moves the words back without an announced seek, coasts through a buffer stall, and
     // restarts for each new set of lines (a new song). Only drawing and a few derived
     // states read it, so the list itself doesn't recompose as it runs.
-    val clock = rememberLyricsClock(position, playing, seeks, trackKey = lines)
+    val clock = rememberLyricsClock(position, playing, seeks, trackKey = lines, parked = parked)
     // The lines with instrumental breaks folded in: a long stretch with no
     // singing becomes a row of breathing dots, so the last sung line doesn't
     // sit lit through a passage with no vocals.
@@ -592,7 +603,7 @@ private fun SyncedLyrics(
                     }
                 }
             }
-            item(key = "credit") { Credit(source) }
+            item(key = "credit") { Credit(source, credit) }
         }
 
         AnimatedVisibility(
@@ -1309,22 +1320,21 @@ internal fun SungLine(line: LyricLine, position: () -> Long, style: androidx.com
             .graphicsLayer { compositingStrategy = if (line.wordSynced) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
             .drawWithCache {
                 val sweep = layout.value?.takeIf { line.wordSynced }?.let { lineSweep(it, line, text, rtl, style.fontSize.toPx(), wash = false, pad = 0f) }
+                // Told apart from the clock: between words and lines the light stands still,
+                // and a line that looks the same needn't be drawn again on every frame.
+                val front = sweep?.let { androidx.compose.runtime.derivedStateOf { quarterPixel(it.timeline.frontAt(position().toDouble())) } }
+                val ahead = sweep?.takeIf { probe != null && probeLeadMs > 0L }
+                    ?.let { androidx.compose.runtime.derivedStateOf { quarterPixel(it.timeline.frontAt((position() + probeLeadMs).toDouble())) } }
                 onDrawWithContent {
                     drawContent()
-                    if (sweep != null) {
-                        val now = position()
-                        val front = sweep.timeline.frontAt(now.toDouble())
+                    if (sweep != null && front != null) {
                         // The preview is a single row, so the front's place on
                         // the strip is its x in the text.
                         if (probe != null) {
-                            probe.headX = sweep.strip.xOn(0, front)
-                            probe.headAheadX = if (probeLeadMs > 0L) {
-                                sweep.strip.xOn(0, sweep.timeline.frontAt((now + probeLeadMs).toDouble()))
-                            } else {
-                                probe.headX
-                            }
+                            probe.headX = sweep.strip.xOn(0, front.value)
+                            probe.headAheadX = ahead?.let { sweep.strip.xOn(0, it.value) } ?: probe.headX
                         }
-                        sweep.painter.draw(this, front, 0.55f)
+                        sweep.painter.draw(this, front.value, 0.55f)
                     }
                 }
             }
@@ -1332,6 +1342,9 @@ internal fun SungLine(line: LyricLine, position: () -> Long, style: androidx.com
             .graphicsLayer(),
     )
 }
+
+/** [x] to the nearest quarter of a pixel, so rounding in the sums isn't taken for the light moving. */
+private fun quarterPixel(x: Float): Float = Math.round(x * 4f) / 4f
 
 /** While the sources are asked: a small pill saying the lyrics are on their way, with a turning mark. */
 @Composable
@@ -1379,10 +1392,10 @@ private fun IntroDots(visible: Boolean, still: Boolean) {
 }
 
 @Composable
-private fun Credit(source: String) {
+private fun Credit(source: String, credit: LyricsCredit?) {
     Spacer(Modifier.height(24.dp))
     Text(
-        com.beatbox.i18n.Tr.f("Lyrics from {0}", source),
+        creditLine(source, credit, androidx.compose.ui.platform.LocalUriHandler.current),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -1393,6 +1406,29 @@ private fun Credit(source: String) {
         modifier = Modifier.padding(top = 4.dp),
     )
 }
+
+/**
+ * "Lyrics from …", and where the source asks for it, a link there and to who submitted
+ * them. Nothing to open a link with (a TV box, say) leaves the words as they are.
+ */
+internal fun creditLine(source: String, credit: LyricsCredit?, uris: androidx.compose.ui.platform.UriHandler): AnnotatedString =
+    buildAnnotatedString {
+        fun link(text: String, url: String?) {
+            if (url == null) {
+                append(text)
+                return
+            }
+            val tag = LinkAnnotation.Clickable(url, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))) {
+                runCatching { uris.openUri(url) }
+            }
+            withLink(tag) { append(text) }
+        }
+        link(com.beatbox.i18n.Tr.f("Lyrics from {0}", source), credit?.songUrl)
+        credit?.submitter?.let { name ->
+            append(" · ")
+            link(com.beatbox.i18n.Tr.f("submitted by {0}", name), credit.submitterUrl)
+        }
+    }
 
 private const val RESUME_FOLLOW_MS = 3_000L
 /** Where the current line sits, as a share of the height from the top: room for one line above it. */

@@ -189,7 +189,7 @@ object NewReleases {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             val notification = NotificationCompat.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_stat_beatbox)
+                .setSmallIcon(R.drawable.ic_stat_opentune)
                 .setContentTitle(com.beatbox.i18n.Tr.f("New from {0}", r.artist.name))
                 .setContentText(r.item.title + r.item.subtitle.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())
                 .setContentIntent(open)
@@ -219,6 +219,8 @@ object NewReleases {
     class Worker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
         override suspend fun doWork(): Result {
             if (!AppSettings.library.value.releaseAlerts) return Result.success()
+            // Started by this job, the app may not have read the followed artists yet: it found nobody to check.
+            com.beatbox.data.Core.awaitStartup()
             val found = runCatching { check() }.getOrElse { return Result.retry() }
             Log.i(TAG, "${found.size} new release(s) from ${followed.value.size} artists")
             notify(applicationContext, found)

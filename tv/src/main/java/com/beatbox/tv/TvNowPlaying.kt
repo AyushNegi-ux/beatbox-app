@@ -25,19 +25,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Lyrics
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -80,11 +67,13 @@ import androidx.compose.ui.unit.dp
 import com.beatbox.data.library.LibraryStore
 import com.beatbox.data.lyrics.LyricLine
 import com.beatbox.data.lyrics.Lyrics
+import com.beatbox.data.lyrics.LyricsCredit
 import com.beatbox.data.lyrics.lyricsOffset
 import com.beatbox.data.model.Song
 import com.beatbox.i18n.Tr
 import com.beatbox.playback.MeasuredBitrate
 import com.beatbox.playback.dolbyName
+import com.beatbox.ui.theme.AppIcons
 
 /*
  * Now Playing, made for a weak TV box: nothing on it moves on its own. The cover, the song and
@@ -256,26 +245,26 @@ private fun Controls(
     Box(Modifier.fillMaxWidth()) {
         // Where the music plays, at the left: the one control about the devices, not the song.
         TvIconButton(
-            Icons.Rounded.Devices, "Play on", onDevices, Modifier.align(Alignment.CenterStart),
+            AppIcons.Devices, "Play on", onDevices, Modifier.align(Alignment.CenterStart),
             active = pane == Pane.Devices, focusKey = "np:devices",
         )
         Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvSpace.M)) {
-            TvIconButton(Icons.Rounded.Shuffle, "Shuffle", p::toggleShuffle, active = shuffle, focusKey = "np:shuffle")
-            TvIconButton(Icons.Rounded.SkipPrevious, "Previous", p::skipPrevious, focusKey = "np:previous")
+            TvIconButton(AppIcons.Shuffle, "Shuffle", p::toggleShuffle, active = shuffle, focusKey = "np:shuffle")
+            TvIconButton(AppIcons.SkipPrevious, "Previous", p::skipPrevious, focusKey = "np:previous")
             PlayPause(p, playFocus)
-            TvIconButton(Icons.Rounded.SkipNext, "Next", p::skipNext, focusKey = "np:next")
+            TvIconButton(AppIcons.SkipNext, "Next", p::skipNext, focusKey = "np:next")
             TvIconButton(
-                if (repeat == REPEAT_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                if (repeat == REPEAT_ONE) AppIcons.RepeatOne else AppIcons.Repeat,
                 if (repeat == REPEAT_ONE) "Repeat one" else "Repeat", p::cycleRepeat, active = repeat != REPEAT_OFF, focusKey = "np:repeat",
             )
         }
         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvSpace.M)) {
             TvIconButton(
-                if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (liked) "Unlike" else "Like",
+                if (liked) AppIcons.Favorite else AppIcons.FavoriteBorder, if (liked) "Unlike" else "Like",
                 { p.toggleLike(song) }, active = liked, activeTint = TvColors.Like, focusKey = "np:like",
             )
-            TvIconButton(Icons.Rounded.Lyrics, "Lyrics", onLyrics, active = pane == Pane.Lyrics, focusKey = "np:lyrics")
-            TvIconButton(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", onQueue, active = pane == Pane.Queue, focusRequester = queueButton, focusKey = "np:queue")
+            TvIconButton(AppIcons.Lyrics, "Lyrics", onLyrics, active = pane == Pane.Lyrics, focusKey = "np:lyrics")
+            TvIconButton(AppIcons.QueueMusic, "Queue", onQueue, active = pane == Pane.Queue, focusRequester = queueButton, focusKey = "np:queue")
         }
     }
 }
@@ -285,7 +274,7 @@ private fun Controls(
 private fun PlayPause(p: TvPlayer, focus: FocusRequester) {
     val playing by p.isPlaying.collectAsState()
     TvIconButton(
-        if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play",
+        if (playing) AppIcons.Pause else AppIcons.PlayArrow, if (playing) "Pause" else "Play",
         p::togglePlayPause, primary = true, focusRequester = focus, focusKey = "np:play", entryFocus = true,
     )
 }
@@ -422,7 +411,7 @@ private fun LyricsPane(p: TvPlayer) {
                 }
                 is Lyrics.Plain -> {
                     val duration = p.durationMs.collectAsState()
-                    PlainLyrics(l.text, { position.value }, { duration.value })
+                    PlainLyrics(l.text, l.credit, { position.value }, { duration.value })
                 }
             }
         }
@@ -455,6 +444,7 @@ internal fun SyncedLyrics(lyrics: Lyrics.Synced, position: () -> Long) {
         verticalArrangement = Arrangement.spacedBy(TvSpace.L), userScrollEnabled = false,
     ) {
         itemsIndexed(lines, key = { i, l -> "$i:${l.startMs}" }) { i, line -> LyricRow(line, i - active) }
+        lyrics.credit?.let { item(key = "credit") { UnisonCreditText(it) } }
     }
 }
 
@@ -481,7 +471,7 @@ private fun LyricRow(line: LyricLine, distance: Int) {
  * the part being sung is roughly in view. Each step is a jump, at most every few seconds.
  */
 @Composable
-private fun PlainLyrics(text: String, position: () -> Long, duration: () -> Long) {
+private fun PlainLyrics(text: String, credit: LyricsCredit?, position: () -> Long, duration: () -> Long) {
     val scroll = rememberScrollState()
     val step = with(LocalDensity.current) { PLAIN_STEP.roundToPx() }
     val target by remember(scroll, step) {
@@ -497,7 +487,20 @@ private fun PlainLyrics(text: String, position: () -> Long, duration: () -> Long
     LaunchedEffect(target) { scroll.scrollTo(target) }
     Column(Modifier.fillMaxSize().verticalScroll(scroll, enabled = false)) {
         Text(text, style = TvType.Title, color = TvColors.TextDim, textAlign = TextAlign.Start)
+        credit?.let { UnisonCreditText(it) }
     }
+}
+
+/** Unison's credit, its address written out: a remote has no way to follow a link. */
+@Composable
+private fun UnisonCreditText(credit: LyricsCredit) {
+    Text(
+        listOfNotNull(
+            Tr.f("Lyrics from {0}", "Unison (unison.betterlyrics.org)"),
+            credit.submitter?.let { Tr.f("submitted by {0}", it) },
+        ).joinToString(" · "),
+        style = TvType.Body, color = TvColors.TextFaint, modifier = Modifier.padding(top = TvSpace.L),
+    )
 }
 
 /** About three lines of plain lyrics: how far they jump at a time. */

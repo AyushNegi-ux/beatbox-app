@@ -8,7 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The add-on matcher, on the shapes that kept add-on FLACs from playing in OpenTune and not in BitChord. */
+/** The add-on matcher, on the shapes that kept add-on FLACs from playing in BeatBox and not in BitChord. */
 class TrackMatcherTest {
     private fun row(title: String, artist: String, seconds: Int, album: String? = null) = Candidate.of(title, artist, album, seconds * 1000L)
 

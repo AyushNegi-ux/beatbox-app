@@ -202,7 +202,7 @@
 
 /*
  * A type token from tokens.css (`type-body`), or a one-off `weight size/leading`
- * in DM Sans (`type-[700_19px/24px]`). Either way the `font` shorthand, as the
+ * in Outfit (`type-[700_19px/24px]`). Either way the `font` shorthand, as the
  * tokens are written.
  */
 @utility type-* {
@@ -365,7 +365,7 @@
   }
 
   /* No key-colour focus box for the mouse or touch: the user asked for it to go. Keyboard
-     use gets a quiet ring instead (opentune.css, [data-keyboard]), so focus can still be seen. */
+     use gets a quiet ring instead (beatbox.css, [data-keyboard]), so focus can still be seen. */
   :focus,
   :focus-visible {
     outline: none;

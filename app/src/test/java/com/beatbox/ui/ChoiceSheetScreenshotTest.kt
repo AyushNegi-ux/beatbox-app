@@ -31,7 +31,6 @@ import com.beatbox.ui.components.ChoiceSheet
 import com.beatbox.ui.components.FloatingDialog
 import com.beatbox.ui.components.SheetButton
 import com.beatbox.ui.components.SheetTone
-import com.beatbox.ui.player.RemixSheet
 import com.beatbox.ui.player.SleepTimerDialog
 import androidx.compose.material3.Text
 import java.io.File
@@ -202,11 +201,6 @@ class ChoiceSheetScreenshotTest {
         } finally {
             com.beatbox.data.settings.AppSettings.updateLyrics { saved }
         }
-    }
-
-    @Test fun remix() {
-        show { RemixSheet(onDismiss = {}) }
-        save("remix_sheet")
     }
 
     /** The song menu opens at half height, and dragging its top takes it up. */
